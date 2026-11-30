@@ -1,5 +1,5 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';import {DatabaseSync} from 'node:sqlite';import {readFileSync} from 'node:fs';import {onRequest} from '../functions/api/[[path]].js';
-function setup(){const raw=new DatabaseSync(':memory:');raw.exec(readFileSync(new URL('../migrations/0002_warlike_chat.sql',import.meta.url),'utf8'));raw.exec(readFileSync(new URL('../migrations/0003_private_chat.sql',import.meta.url),'utf8'));for(const file of ['0004_calls.sql','0005_availability.sql','0006_removed_index.sql','0007_reactions.sql'])raw.exec(readFileSync(new URL('../migrations/'+file,import.meta.url),'utf8'));const db={prepare(sql){let s=raw.prepare(sql),args=[];return {bind(...a){args=a;return this},async first(){return s.get(...args)||null},async all(){return {results:s.all(...args)}},async run(){const r=s.run(...args);return {meta:{changes:Number(r.changes)}}}}}};const token='A'.repeat(43);let role='member',mustChange=false;const service={async fetch(req){const path=new URL(req.url).pathname;if(path.endsWith('/login'))return Response.json({mustChange},{headers:{'set-cookie':`__Host-warlike_session=${token}; Path=/; HttpOnly; Secure`}});if(path.endsWith('/session')){const k=req.headers.get('cookie');const id=k==='__Host-warlike_session='+token?'u1':k==='__Host-warlike_session='+'B'.repeat(43)?'u2':k==='__Host-warlike_session='+'C'.repeat(43)?'u3':null;return Response.json({user:id?{id,name:{u1:'Alice',u2:'Bob',u3:'Carol'}[id],role}:null,mustChange});}return Response.json({ok:true});}};let policy=true;const checks=[];const env={CHAT_DB:db,WARLIKE_SERVER:service,NETWORKS:{async fetch(req){checks.push({cookie:req.headers.get('cookie'),peer:(await req.json()).peer});return policy===null?Response.json({}, {status:503}):Response.json({allowed:policy});}}};const origin='https://chat.example';const call=(p,o={})=>onRequest({request:new Request(origin+'/api/'+p,o),env});const post=(body,cookie)=>({method:'POST',headers:{origin,'content-type':'application/json',...(cookie?{cookie}: {})},body:JSON.stringify(body)});return {raw,call,post,token,checks,policy:x=>policy=x,role:x=>role=x,change:x=>mustChange=x};}
+function setup(){const raw=new DatabaseSync(':memory:');raw.exec(readFileSync(new URL('../migrations/0002_warlike_chat.sql',import.meta.url),'utf8'));raw.exec(readFileSync(new URL('../migrations/0003_private_chat.sql',import.meta.url),'utf8'));for(const file of ['0004_calls.sql','0005_availability.sql','0006_removed_index.sql','0007_reactions.sql','0010_edits.sql'])raw.exec(readFileSync(new URL('../migrations/'+file,import.meta.url),'utf8'));const db={prepare(sql){let s=raw.prepare(sql),args=[];return {bind(...a){args=a;return this},async first(){return s.get(...args)||null},async all(){return {results:s.all(...args)}},async run(){const r=s.run(...args);return {meta:{changes:Number(r.changes)}}}}}};const token='A'.repeat(43);let role='member',mustChange=false;const service={async fetch(req){const path=new URL(req.url).pathname;if(path.endsWith('/login'))return Response.json({mustChange},{headers:{'set-cookie':`__Host-warlike_session=${token}; Path=/; HttpOnly; Secure`}});if(path.endsWith('/session')){const k=req.headers.get('cookie');const id=k==='__Host-warlike_session='+token?'u1':k==='__Host-warlike_session='+'B'.repeat(43)?'u2':k==='__Host-warlike_session='+'C'.repeat(43)?'u3':null;return Response.json({user:id?{id,name:{u1:'Alice',u2:'Bob',u3:'Carol'}[id],role}:null,mustChange});}return Response.json({ok:true});}};let policy=true;const checks=[];const env={CHAT_DB:db,WARLIKE_SERVER:service,NETWORKS:{async fetch(req){checks.push({cookie:req.headers.get('cookie'),peer:(await req.json()).peer});return policy===null?Response.json({}, {status:503}):Response.json({allowed:policy});}}};const origin='https://chat.example';const call=(p,o={})=>onRequest({request:new Request(origin+'/api/'+p,o),env});const post=(body,cookie)=>({method:'POST',headers:{origin,'content-type':'application/json',...(cookie?{cookie}: {})},body:JSON.stringify(body)});return {raw,call,post,token,checks,policy:x=>policy=x,role:x=>role=x,change:x=>mustChange=x};}
 test('connexion commune, restrictions, messages et modération propriétaire',async()=>{const t=setup();try{assert.equal((await t.call('messages')).status,401);assert.equal((await t.call('register',t.post({}))).status,403);const temp=await (t.change(true),t.call('login',t.post({username:'a',password:'b'})));assert.equal(temp.status,403);t.change(false);const login=await t.call('login',t.post({username:'a',password:'b'}));assert.equal(login.status,200);const cookie=login.headers.get('set-cookie').split(';')[0];assert.match(login.headers.get('set-cookie'),/HttpOnly; Secure; SameSite=Strict/);const send=await t.call('messages',t.post({room:'general',text:'Bonjour'},cookie));assert.equal(send.status,201);assert.equal((await t.call('messages',t.post({room:'general',text:'trop vite'},cookie))).status,429);const msg=await(await t.call('messages?room=general',{headers:{cookie}})).json();assert.equal(msg.messages[0].text,'Bonjour');assert.equal((await t.call('moderate',t.post({id:msg.messages[0].id},cookie))).status,403);t.role('owner');assert.equal((await t.call('moderate',t.post({id:msg.messages[0].id},cookie))).status,200);assert.equal((await(await t.call('messages?room=general',{headers:{cookie}})).json()).messages.length,0);assert.equal((await t.call('logout',t.post({},cookie))).status,200)}finally{t.raw.close()}});
 test('origine étrangère et corps excessif refusés',async()=>{const t=setup();try{let o=t.post({username:'a',password:'b'});o.headers.origin='https://evil.example';assert.equal((await t.call('login',o)).status,403);assert.equal((await t.call('login',t.post({username:'a'.repeat(9000),password:'b'}))).status,413)}finally{t.raw.close()}});
 
@@ -128,5 +128,46 @@ test('only the owner creates channels, with safe unique identifiers',async()=>{
   const {rooms}=await(await t.call('rooms',{headers:{cookie:'__Host-warlike_chat='+'B'.repeat(43)}})).json();
   assert.deepEqual(rooms.find(r=>r.id==='projet-demo'),{id:'projet-demo',name:'Projet Démo',description:'Préparation de la démo',peer:null,last_at:null});
   assert.equal((await t.call('messages',t.post({room:'projet-demo',text:'Bienvenue'},cookie))).status,201);
+ }finally{t.raw.close();}
+});
+
+test('members edit their own messages; others get the new text and an edited mark',async()=>{
+ const t=setup();
+ try{
+  const a='__Host-warlike_chat='+t.token,b='__Host-warlike_chat='+'B'.repeat(43);
+  for(const cookie of [a,b])await t.call('members',{headers:{cookie}});
+  assert.equal((await t.call('messages',t.post({room:'general',text:'Rendez-vous lundy'},a))).status,201);
+  const first=await(await t.call('messages?room=general',{headers:{cookie:b}})).json(),message=first.messages[0];
+  assert.equal(message.edited_at,undefined);assert.deepEqual(first.edited,[]);
+  assert.equal((await t.call('edit',t.post({id:message.id,text:'pirate'},b))).status,404,'someone else cannot edit it');
+  for(const text of ['','   ','x'.repeat(2001),42])assert.equal((await t.call('edit',t.post({id:message.id,text},a))).status,400);
+  const done=await t.call('edit',t.post({id:message.id,text:'  Rendez-vous lundi  '},a));
+  assert.equal(done.status,200);const {edited_at}=await done.json();assert.ok(edited_at>=message.created_at);
+  const next=await(await t.call('messages?room=general&after='+message.created_at+'&afterId='+message.id+'&since='+(first.now-1),{headers:{cookie:b}})).json();
+  assert.deepEqual(next.edited,[{id:message.id,text:'Rendez-vous lundi',edited_at}]);
+  const reopened=await(await t.call('messages?room=general',{headers:{cookie:b}})).json();
+  assert.equal(reopened.messages[0].text,'Rendez-vous lundi');assert.equal(reopened.messages[0].edited_at,edited_at);
+  assert.equal((await(await t.call('search?room=general&q=lundi',{headers:{cookie:b}})).json()).messages.length,1,'search uses the corrected text');
+  assert.equal((await t.call('retract',t.post({id:message.id},a))).status,200);
+  assert.equal((await t.call('edit',t.post({id:message.id,text:'trop tard'},a))).status,404,'a removed message cannot be edited');
+  assert.deepEqual((await(await t.call('messages?room=general&after=1&afterId=x&since=1',{headers:{cookie:b}})).json()).edited,[]);
+ }finally{t.raw.close();}
+});
+
+test('private edits follow the policy, and messages work without the edits table',async()=>{
+ const t=setup();
+ try{
+  const a='__Host-warlike_chat='+t.token,b='__Host-warlike_chat='+'B'.repeat(43);
+  for(const cookie of [a,b])await t.call('members',{headers:{cookie}});
+  const {room}=await(await t.call('direct',t.post({member:'u2'},a))).json();
+  assert.equal((await t.call('messages',t.post({room,text:'secret'},a))).status,201);
+  const id=(await(await t.call('messages?room='+room,{headers:{cookie:a}})).json()).messages[0].id;
+  t.policy(false);assert.equal((await t.call('edit',t.post({id,text:'bloqué'},a))).status,403);
+  t.policy(true);assert.equal((await t.call('edit',t.post({id,text:'secret corrigé'},a))).status,200);
+  t.raw.exec('DROP TABLE chat_edits');
+  const plain=await(await t.call('messages?room='+room+'&since=1',{headers:{cookie:b}})).json();
+  assert.equal(plain.messages[0].text,'secret corrigé');assert.equal(plain.messages[0].edited_at,undefined);assert.deepEqual(plain.edited,[]);
+  assert.equal((await t.call('edit',t.post({id,text:'sans table'},a))).status,503);
+  assert.equal((await(await t.call('messages?room='+room,{headers:{cookie:b}})).json()).messages[0].text,'secret corrigé','the text is not changed when the edit cannot be recorded');
  }finally{t.raw.close();}
 });

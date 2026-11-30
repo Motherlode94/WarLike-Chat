@@ -4,7 +4,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {onRequest} from '../functions/api/[[path]].js';
 const raw=new DatabaseSync(':memory:');
-for(const name of ['0002_warlike_chat','0003_private_chat','0004_calls','0005_availability','0006_removed_index','0007_reactions'])raw.exec(readFileSync(new URL('../migrations/'+name+'.sql',import.meta.url),'utf8'));
+for(const name of ['0002_warlike_chat','0003_private_chat','0004_calls','0005_availability','0006_removed_index','0007_reactions','0010_edits'])raw.exec(readFileSync(new URL('../migrations/'+name+'.sql',import.meta.url),'utf8'));
 const db={prepare(sql){const s=raw.prepare(sql);let args=[];return {bind(...a){args=a;return this},async first(){return s.get(...args)||null},async all(){return {results:s.all(...args)}},async run(){return {meta:{changes:Number(s.run(...args).changes)}}}}}};
 const identities=['Alice','Bob','Carol'].map((name,i)=>({id:'u'+i,name,role:i?'member':'owner',token:String.fromCharCode(65+i).repeat(43)}));
 const active=new Set();let blocked=false;
@@ -45,6 +45,20 @@ try{
  await a.locator('#feed article').filter({hasText:'@Bob tu valides ?'}).getByRole('button',{name:'Supprimer'}).click();
  await a.locator('#feed').getByText('@Bob tu valides ?').waitFor({state:'detached'});
  await b.locator('#feed').getByText('@Bob tu valides ?').waitFor({state:'detached',timeout:30000});
+ // Modification de son propre message : le correspondant reçoit le nouveau texte et la mention « modifié ».
+ await a.locator('#message').fill('QA brouillon');await a.locator('#message').press('Enter');
+ await b.locator('#feed').getByText('QA brouillon',{exact:true}).waitFor();
+ assert.equal(await b.locator('#feed article').filter({hasText:'QA brouillon'}).getByRole('button',{name:'Modifier'}).count(),0,'only the author can edit');
+ await a.locator('#feed article').filter({hasText:'QA brouillon'}).getByRole('button',{name:'Modifier'}).click();
+ await a.locator('#feed .editor textarea').fill('QA version finale');await a.locator('#feed .editor textarea').press('Enter');
+ await a.locator('#feed article').filter({hasText:'QA version finale'}).locator('b').getByText(/· modifié$/).waitFor();
+ assert.equal(await a.locator('#feed .editor').count(),0);
+ await b.locator('#feed article').filter({hasText:'QA version finale'}).locator('b').getByText(/· modifié$/).waitFor({timeout:30000});
+ assert.equal(await b.locator('#feed').getByText('QA brouillon',{exact:true}).count(),0);
+ // Annuler une modification ne change rien.
+ await a.locator('#feed article').filter({hasText:'QA version finale'}).getByRole('button',{name:'Modifier'}).click();
+ await a.locator('#feed .editor textarea').fill('abandon');await a.locator('#feed .editor textarea').press('Escape');
+ await a.locator('#feed').getByText('QA version finale',{exact:true}).waitFor();
  // Appel depuis la conversation privée : les liens visent le bon collaborateur.
  assert.match(await a.locator('#audioCall').getAttribute('href'),/^\/calls\.html\?peer=u1&kind=audio$/);
  assert.match(await a.locator('#videoCall').getAttribute('href'),/kind=video$/);
