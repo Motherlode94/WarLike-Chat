@@ -1,1 +1,103 @@
-<!doctype html><html lang="fr" data-warlike-app="warlike-chat"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WarLike Téléphonie</title><link rel="stylesheet" href="/design-system/warlike-foundation.css"><link rel="stylesheet" href="/calls.css"></head><body><header><a href="/">WarLike Chat</a><strong>Téléphonie & réunions</strong><span id="account">Vérification de session…</span></header><main id="desk" hidden><section><h1>Appels</h1><label for="number">Numéro ou extension</label><input id="number" type="tel" autocomplete="off" maxlength="25" placeholder="+33 …"><div id="keys"></div><button id="erase">Effacer</button><button id="call">Appeler</button><p id="phoneStatus" role="status"></p></section><section><h1>Préparation de réunion</h1><video id="preview" autoplay muted playsinline></video><div><button id="camera">Tester caméra et micro</button><button id="stop">Arrêter</button></div><p id="mediaStatus" role="status">Prévisualisation locale uniquement. Aucun appel distant n’est établi.</p></section><section><h1>Appel WarLike</h1><label>Ma disponibilité <select id="availability"><option value="available">Disponible</option><option value="busy">Occupé</option><option value="away">Absent</option><option value="meeting">En réunion</option><option value="dnd">Ne pas déranger</option></select></label><select id="peer"></select><button id="audioCall">Audio</button><button id="videoCall">Vidéo</button><p id="callState" role="status"></p><button id="acceptCall" hidden>Accepter</button><button id="declineCall" hidden>Refuser</button><button id="endCall" disabled>Raccrocher</button><div><button id="muteCall" disabled>Couper le micro</button><button id="toggleVideo" disabled>Couper la caméra</button><button id="shareScreen" disabled>Partager l’écran</button><output id="duration">00:00</output></div><label>Microphone <select id="micDevice"><option value="">Par défaut</option></select></label><label>Caméra <select id="cameraDevice"><option value="">Par défaut</option></select></label><video id="localMedia" autoplay muted playsinline></video><video id="remoteMedia" autoplay playsinline controls></video></section><section><h1>Historique des appels</h1><button id="soundEnable">Activer les sonneries</button><label>Filtrer <select id="historyFilter"><option value="all">Tous</option><option value="missed">Manqués</option><option value="incoming">Entrants</option><option value="outgoing">Sortants</option></select></label><ol id="callHistory"></ol></section></main><script type="module" src="/calls.js?v=2"></script><script type="module" src="/call-media.js?v=3"></script></body></html>
+<!doctype html>
+<html lang="fr" data-warlike-app="warlike-chat">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#17211B">
+<title>Appels et visio — WarLike Chat</title>
+<link rel="stylesheet" href="/design-system/warlike-foundation.css?v=1.1">
+<link rel="stylesheet" href="/design-system/warlike-shell.css?v=1.1">
+<link rel="stylesheet" href="/calls.css?v=2">
+</head>
+<body>
+<header class="app-bar">
+  <h1>WarLike Chat</h1>
+  <nav aria-label="Espaces">
+    <a href="/">Conversations</a>
+    <a href="/calls.html" aria-current="page">Appels et visio</a>
+    <a href="/local.html">Mode local</a>
+  </nav>
+  <span id="account">Vérification de session…</span>
+</header>
+
+<p id="signedOut" hidden>Connecte-toi d’abord dans <a href="/">WarLike Chat</a> pour passer des appels.</p>
+
+<main id="desk" hidden>
+  <section class="call-panel" aria-labelledby="callTitle">
+    <h2 id="callTitle">Appel WarLike</h2>
+    <div class="dialer">
+      <label>Collaborateur <select id="peer"></select></label>
+      <button id="audioCall" class="primary">Appel audio</button>
+      <button id="videoCall" class="primary">Appel vidéo</button>
+    </div>
+    <p id="callState" role="status"></p>
+    <div class="answer">
+      <button id="acceptCall" class="primary" hidden>Accepter</button>
+      <button id="declineCall" class="danger" hidden>Refuser</button>
+    </div>
+    <!-- Scène d'appel : le correspondant en grand, sa propre image en incrustation. -->
+    <div id="stage" hidden>
+      <video id="remoteMedia" autoplay playsinline controls></video>
+      <video id="localMedia" autoplay muted playsinline></video>
+    </div>
+    <div class="controls">
+      <button id="muteCall" disabled>Couper le micro</button>
+      <button id="toggleVideo" disabled>Couper la caméra</button>
+      <button id="shareScreen" disabled>Partager l’écran</button>
+      <output id="duration" aria-label="Durée de l’appel">00:00</output>
+      <button id="endCall" class="danger" disabled>Raccrocher</button>
+    </div>
+  </section>
+
+  <aside>
+    <section>
+      <h2>Réglages</h2>
+      <label>Ma disponibilité
+        <select id="availability">
+          <option value="available">Disponible</option>
+          <option value="busy">Occupé</option>
+          <option value="away">Absent</option>
+          <option value="meeting">En réunion</option>
+          <option value="dnd">Ne pas déranger</option>
+        </select>
+      </label>
+      <label>Microphone <select id="micDevice"><option value="">Par défaut</option></select></label>
+      <label>Caméra <select id="cameraDevice"><option value="">Par défaut</option></select></label>
+      <button id="soundEnable" aria-pressed="false">Activer les sonneries</button>
+    </section>
+
+    <section>
+      <h2>Historique des appels</h2>
+      <label>Filtrer
+        <select id="historyFilter">
+          <option value="all">Tous</option>
+          <option value="missed">Manqués</option>
+          <option value="incoming">Entrants</option>
+          <option value="outgoing">Sortants</option>
+        </select>
+      </label>
+      <ol id="callHistory"></ol>
+    </section>
+
+    <details>
+      <summary>Tester ma caméra et mon micro</summary>
+      <video id="preview" autoplay muted playsinline></video>
+      <div><button id="camera">Tester caméra et micro</button> <button id="stop">Arrêter</button></div>
+      <p id="mediaStatus" role="status">Prévisualisation locale uniquement. Aucun appel distant n’est établi.</p>
+    </details>
+
+    <details>
+      <summary>Numéros de téléphone externes</summary>
+      <p class="hint">Aucun opérateur SIP/PSTN n’est configuré : ce clavier vérifie un numéro, il ne lance pas d’appel.</p>
+      <label for="number">Numéro ou extension</label>
+      <input id="number" type="tel" autocomplete="off" maxlength="25" placeholder="+33 …">
+      <div id="keys"></div>
+      <button id="erase">Effacer</button> <button id="call">Vérifier</button>
+      <p id="phoneStatus" role="status"></p>
+    </details>
+  </aside>
+</main>
+<script type="module" src="/calls.js?v=3"></script>
+<script type="module" src="/call-media.js?v=4"></script>
+</body>
+</html>
