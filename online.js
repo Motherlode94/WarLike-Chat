@@ -68,6 +68,7 @@ async function session() {
     }
     void loadAvailability();
     void checkCalls();
+    void countMeetings();
     await restoreChatPush();
   } catch (e) {
     clearSession();
@@ -673,13 +674,23 @@ async function loadMeetings() {
   try {
     const [d, m] = await Promise.all([api('meetings'), api('members')]);
     if (e !== epoch || !connected) return;
+    showOpenMeetings(d.meetings);
     $('meetingList').replaceChildren(...d.meetings.map(x => {
       const card = el('article');
       card.append(el('h3', x.title), el('p', x.closed_at ? 'Terminée' : 'Salle ouverte — audio et vidéo, quatre participants au plus'));
       if (!x.closed_at) {
         const join = el('a', 'Rejoindre', 'call-link');
         join.href = '/meeting.html?id=' + encodeURIComponent(x.id);
-        card.append(join);
+        // Le lien ne donne accès qu'aux personnes invitées : il sert à retrouver la salle, pas à contourner l'invitation.
+        const copy = button('Copier le lien', async () => {
+          try {
+            await navigator.clipboard.writeText(new URL(join.href, location.href).href);
+            if (e === epoch) $('meetingStatus').textContent = 'Lien copié. Seuls les invités peuvent entrer.';
+          } catch {
+            if (e === epoch) $('meetingStatus').textContent = 'Copie impossible : ' + new URL(join.href, location.href).href;
+          }
+        });
+        card.append(join, copy);
       }
       if (!x.closed_at && x.host_id === currentUser.id) {
         const select = el('select');
@@ -711,6 +722,21 @@ async function loadMeetings() {
     if (e === epoch) $('meetingStatus').textContent = err.message;
   }
 }
+/** Le titre du panneau annonce les réunions ouvertes, sans avoir à le déplier. */
+function showOpenMeetings(meetings) {
+  const open = Array.isArray(meetings) ? meetings.filter(x => !x.closed_at).length : 0;
+  $('meetingPanel').querySelector('summary').textContent = 'Réunions' + (open ? ' (' + open + (open > 1 ? ' ouvertes)' : ' ouverte)') : '');
+}
+// Vérifié à la connexion puis chaque minute : une invitation reçue pendant la session devient visible.
+async function countMeetings() {
+  if (!connected || document.hidden) return;
+  const e = epoch;
+  try {
+    const {meetings} = await api('meetings');
+    if (e === epoch && connected) showOpenMeetings(meetings);
+  } catch {}
+}
+setInterval(countMeetings, 60000);
 $('meetingRefresh').onclick = loadMeetings;
 $('meetingPanel').addEventListener('toggle', () => { if ($('meetingPanel').open) void loadMeetings(); });
 $('meetingCreate').onsubmit = async ev => {
@@ -728,6 +754,7 @@ resetHooks.push(() => {
   $('meetingCreate').reset();
   $('meetingStatus').textContent = '';
   $('meetingPanel').open = false;
+  showOpenMeetings([]);
 });
 
 /* ---------- Compte et enregistrements ---------- */

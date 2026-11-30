@@ -1,5 +1,7 @@
 // Salle de réunion WarLike Chat : maillage WebRTC, chaque participant est relié directement aux autres.
 // Le serveur ne voit passer aucun média ; il tient la présence et relaie les offres et réponses (voir /api/meeting-*).
+import {mediaErrorMessage} from './media-errors.js';
+
 const $ = id => document.getElementById(id);
 const meetingId = new URLSearchParams(location.search).get('id') || '';
 const state = text => { $('meetingState').textContent = text; };
@@ -186,7 +188,7 @@ async function localMedia() {
   catch {
     // Pas de caméra, ou caméra refusée : on participe au moins avec la voix.
     try { return await navigator.mediaDevices.getUserMedia({audio: true}); }
-    catch (err) { throw Error('Micro indisponible : ' + err.message); }
+    catch (err) { throw Error(mediaErrorMessage(err)); }
   }
 }
 
@@ -225,6 +227,7 @@ $('join').onclick = async () => {
     $('tiles').hidden = $('controls').hidden = false;
     const self = makeTile('Moi', true);
     self.video.srcObject = stream;
+    if (!stream.getVideoTracks().length) self.label.textContent = 'Moi · sans caméra';
     controls();
     const first = await api('meeting-poll', {id: meetingId});
     // On prévient ceux qui doivent nous appeler : utile surtout quand on revient après un rechargement.

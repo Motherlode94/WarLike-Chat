@@ -70,6 +70,7 @@ try {
   const names = page => page.locator('#tiles .tile:not(.self) .label').evaluateAll(labels => labels.map(l => l.textContent.replace(' · connexion…', '')).sort());
 
   // Depuis le chat : la réunion ouverte propose « Rejoindre ».
+  await alice.locator('#meetingPanel summary').getByText('Réunions (1 ouverte)', {exact: true}).waitFor();   // annoncé sans déplier le panneau
   await alice.locator('#meetingPanel summary').click();
   await alice.locator('#meetingList article').filter({hasText: 'Point QA'}).getByRole('link', {name: 'Rejoindre'}).click();
   await alice.waitForURL('**/meeting.html?id=qa-room');
@@ -106,6 +107,16 @@ try {
   await carol.locator('#join').click();
   for (const page of pages) await remotesReady(page, 2);
   assert.deepEqual(await names(carol), ['Alice', 'Bob']);
+
+  // Micro refusé par le navigateur : une explication utile, et personne n'entre à moitié dans la salle.
+  const refused = await bob.context().newPage();
+  await refused.addInitScript(() => { navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('Permission denied', 'NotAllowedError')); });
+  await refused.goto(base + '/meeting.html?id=qa-room');
+  await refused.locator('#join').click();
+  await refused.locator('#meetingState').getByText(/^Accès au micro refusé/).waitFor();
+  assert.equal(await refused.locator('#tiles').isVisible(), false);
+  assert.equal(await refused.locator('#join').isEnabled(), true, 'joining can be tried again');
+  await refused.close();
 
   // Une réunion inconnue ou terminée ne propose pas d'entrer.
   meetings[0].closed_at = Date.now();
