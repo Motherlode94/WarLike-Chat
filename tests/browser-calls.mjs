@@ -58,16 +58,32 @@ try {
   }
   const [alice, bob] = pages;
 
+  // Sans session, la page d'appels renvoie vers la connexion au lieu de rester vide.
+  const visitor = await (await browser.newContext()).newPage();
+  await visitor.route('**/api/**', route => route.fulfill({json: {user: null}}));
+  await visitor.goto(base + '/calls.html');
+  await visitor.locator('#signedOut a[href="/"]').waitFor();
+  assert.equal(await visitor.locator('#desk').isVisible(), false);
+  await visitor.close();
+
   // Alice ouvre la conversation privée avec Bob et lance un appel vidéo depuis l'en-tête.
   await alice.locator('#members button').filter({hasText: 'Bob'}).click({timeout: 25000});
   await alice.locator('#videoCall').click();
   await alice.waitForURL('**/calls.html');   // les paramètres sont retirés : recharger ne rappelle pas
   await alice.locator('#callState').getByText('Appel sortant…').waitFor({timeout: 20000});
+  assert.equal(await alice.locator('.app-bar nav a[aria-current=page]').innerText(), 'Appels et visio');
+  assert.equal(await alice.locator('#stage').isVisible(), true, 'the call stage appears with the local image');
 
   // Bob, resté dans le chat, est prévenu et rejoint l'appel.
   await bob.locator('#callAlert').getByText('Appel vidéo entrant · Alice').waitFor({timeout: 15000});
   await bob.locator('#callAlert a').click();
   await bob.locator('#acceptCall').waitFor({state: 'visible'});
+  assert.equal(await bob.locator('#stage').isVisible(), false, 'no stage before answering');
+  await bob.waitForFunction(() => document.title.startsWith('Appel entrant'));
+  // La sonnerie activée est mémorisée pour la prochaine visite.
+  await bob.locator('#soundEnable').click();
+  await bob.locator('#soundEnable[aria-pressed=true]').waitFor();
+  assert.equal(await bob.evaluate(() => localStorage.getItem('warlike-chat-ring')), '1');
   assert.equal(await bob.locator('#callState').innerText(), 'Appel vidéo entrant · Alice');
   await bob.locator('#acceptCall').click();
   await bob.locator('#endCall:enabled').waitFor({timeout: 20000});
@@ -90,6 +106,7 @@ try {
   await alice.locator('#endCall').click();
   await alice.locator('#callState').getByText('Appel terminé').waitFor();
   await bob.locator('#endCall:disabled').waitFor({timeout: 10000});
+  for (const page of [alice, bob]) assert.equal(await page.locator('#stage').isVisible(), false, 'the stage closes with the call');
   assert.equal(raw.prepare('SELECT state FROM chat_calls').get().state, 'ended');
   assert.deepEqual(errors, []);
   console.log('PASS: video call started from a conversation, incoming alert, accept, screen sharing and hang up');

@@ -1,1 +1,59 @@
-*{box-sizing:border-box}body{margin:0;background:#17231e;color:#edf5ef;font:15px system-ui}header{display:flex;flex-wrap:wrap;gap:24px;align-items:center;padding:18px;border-bottom:1px solid #40584a}a{color:#9edab5}header span{margin-left:auto}main{display:grid;grid-template-columns:minmax(220px,340px) minmax(0,1fr);gap:24px;padding:24px}section{background:#23342b;border:1px solid #40584a;border-radius:12px;padding:22px}input,button{font:inherit;color:inherit;background:#30473a;border:1px solid #577565;border-radius:8px;padding:12px}input{display:block;width:100%;margin:12px 0}#keys{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}button{cursor:pointer}video{width:100%;max-height:55vh;background:#101a15;border-radius:8px}button:disabled{opacity:.5;cursor:default}[hidden]{display:none!important}@media(max-width:720px){main{grid-template-columns:1fr}}
+/* WarLike Chat — page Appels et visio. S'appuie sur les jetons --wl-* du design system. */
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html[data-warlike-app="warlike-chat"] body{margin:0;min-height:100dvh;font:15px/1.45 system-ui,'Segoe UI',sans-serif}
+a{color:var(--wl-accent,#C5C5A9)}
+input,select,button{font:inherit}
+input,select{padding:10px 12px;border:1px solid var(--wl-border,#596A5C);border-radius:var(--wl-radius-sm,7px)}
+button{cursor:pointer;padding:10px 14px;border:1px solid var(--wl-border,#596A5C);border-radius:var(--wl-radius-sm,7px);background:var(--wl-surface-alt,#37463D);color:var(--wl-text,#F8FBF1)}
+button:disabled{opacity:.5;cursor:default}
+button.primary{background:var(--wl-primary,#C5C5A9);border-color:var(--wl-primary,#C5C5A9);color:var(--wl-primary-text,#17211B);font-weight:650}
+button.danger{background:transparent;border-color:#e2776b;color:#e2776b}
+button[aria-pressed=true]{border-color:var(--wl-accent,#C5C5A9)}
+.hint{color:var(--wl-text-muted,#D4DCCA);font-size:14px}
+
+/* Barre d'application, identique à celle des conversations */
+.app-bar{display:flex;align-items:center;gap:20px;padding:10px 20px;border-bottom:1px solid var(--wl-border,#596A5C);background:var(--wl-surface,#233027)}
+.app-bar h1{margin:0;font-size:19px;letter-spacing:.02em;white-space:nowrap}
+.app-bar nav{display:flex;gap:4px;flex:1;flex-wrap:wrap}
+.app-bar nav a{padding:8px 12px;border-radius:var(--wl-radius-sm,7px);border:1px solid transparent;color:var(--wl-text,#F8FBF1);text-decoration:none}
+.app-bar nav a[aria-current=page]{background:var(--wl-surface-alt,#37463D);border-color:var(--wl-border,#596A5C)}
+#account{color:var(--wl-text-muted,#D4DCCA);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#signedOut{width:min(520px,100% - 32px);margin:10vh auto;padding:24px;border:1px solid var(--wl-border,#596A5C);border-radius:var(--wl-radius-md,14px);background:var(--wl-surface,#233027)}
+
+main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;padding:20px;align-items:start}
+section,aside details{background:var(--wl-surface,#233027);border:1px solid var(--wl-border,#596A5C);border-radius:var(--wl-radius-md,14px);padding:18px}
+aside{display:grid;gap:16px}
+h2{margin:0 0 12px;font-size:17px}
+label{display:grid;gap:4px;margin:10px 0;font-size:14px;color:var(--wl-text-muted,#D4DCCA)}
+label select,aside input{width:100%}
+summary{cursor:pointer;font-weight:650}
+
+/* Appel */
+.dialer{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px}
+.dialer label{flex:1 1 220px;margin:0}
+#callState{min-height:1.5em;margin:14px 0 8px;font-size:17px;font-weight:650}
+.answer{display:flex;gap:10px}
+.answer button{flex:1;padding:14px;font-size:16px}
+#stage{position:relative;margin-top:12px;background:#0d1410;border-radius:var(--wl-radius-md,14px);overflow:hidden}
+#remoteMedia{display:block;width:100%;max-height:62vh;min-height:220px;background:#0d1410}
+#localMedia{position:absolute;right:12px;top:12px;width:min(26%,220px);border-radius:10px;border:2px solid var(--wl-border,#596A5C);background:#17211B;box-shadow:0 6px 18px #0008}
+.controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px}
+#duration{font-variant-numeric:tabular-nums;font-size:18px;margin:0 6px}
+#endCall{margin-left:auto}
+
+/* Colonne latérale */
+#callHistory{margin:10px 0 0;padding:0;list-style:none;display:grid;gap:6px;max-height:40vh;overflow:auto}
+#callHistory li{padding:8px 10px;border:1px solid var(--wl-border,#596A5C);border-radius:var(--wl-radius-sm,7px);font-size:14px;overflow-wrap:anywhere}
+#callHistory:empty::after{content:"Aucun appel pour le moment.";color:var(--wl-text-muted,#D4DCCA);font-size:14px}
+#preview{width:100%;max-height:30vh;margin:10px 0;background:#0d1410;border-radius:8px}
+#keys{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}
+
+@media(max-width:860px){
+  .app-bar{flex-wrap:wrap;gap:8px;padding:8px 12px}
+  .app-bar h1{flex:1}
+  .app-bar nav{order:3;flex:1 1 100%;flex-wrap:nowrap;overflow-x:auto}
+  .app-bar nav a{white-space:nowrap}
+  main{grid-template-columns:1fr;padding:12px}
+  #localMedia{width:34%}
+}
