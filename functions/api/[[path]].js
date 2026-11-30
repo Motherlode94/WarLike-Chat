@@ -1,4 +1,5 @@
 const json=(data,status=200,headers={})=>Response.json(data,{status,headers:{'cache-control':'no-store','x-content-type-options':'nosniff',...headers}});
+const REACTIONS=['👍','❤️','😂','🎉','👀','✅'];
 const COOKIE='__Host-warlike_chat',TOKEN=/^[A-Za-z0-9_-]{43}$/,SERVER='https://warlike-server.pages.dev';
 const readCookie=req=>{const parts=(req.headers.get('cookie')||'').split(';').map(x=>x.trim()).filter(x=>x.startsWith(COOKIE+'='));if(parts.length!==1)return null;const token=parts[0].slice(COOKIE.length+1);return TOKEN.test(token)?token:null};
 const setCookie=(token,age)=>`${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${age}`;
@@ -26,7 +27,7 @@ export async function onRequest({request,env,waitUntil}){
   if(path==='me'&&method==='GET')return json({user});
   if(!user)return json({error:'Connexion WarLike nécessaire.'},401);
   if(path==='push-revoke-session'&&method==='POST'){if(!env.NETWORKS)return json({error:'Networks non configuré.'},503);const origin='https://warlike-networks.pages.dev';const r=await env.NETWORKS.fetch(new Request(origin+'/api/push-revoke-session',{method:'POST',headers:{origin,cookie:'__Host-warlike_networks='+readCookie(request),'content-type':'application/json'},body:JSON.stringify({app:'chat'}),redirect:'manual'}));return json(await r.json(),r.status);}
-  if((['meetings','contacts','push-config','push-subscriptions'].includes(path)&&method==='GET')||(['meeting-create','meeting-invite','meeting-close','contact-save','contact-delete','contact-flags','push-subscribe','push-unsubscribe'].includes(path)&&method==='POST')){if(!env.NETWORKS)return json({error:'Networks non configuré.'},503);const origin='https://warlike-networks.pages.dev';const body=method==='POST'?JSON.stringify(await readBody(request)):undefined;const r=await env.NETWORKS.fetch(new Request(origin+'/api/'+path,{method,headers:{origin,cookie:'__Host-warlike_networks='+readCookie(request),'content-type':'application/json'},body,redirect:'manual'}));return json(await r.json(),r.status);}
+  if((['meetings','contacts','push-config','push-subscriptions'].includes(path)&&method==='GET')||(['meeting-create','meeting-invite','meeting-close','contact-save','contact-delete','contact-flags','push-subscribe','push-unsubscribe','ice'].includes(path)&&method==='POST')){if(!env.NETWORKS)return json({error:'Networks non configuré.'},503);const origin='https://warlike-networks.pages.dev';const body=method==='POST'?JSON.stringify(await readBody(request)):undefined;const r=await env.NETWORKS.fetch(new Request(origin+'/api/'+path,{method,headers:{origin,cookie:'__Host-warlike_networks='+readCookie(request),'content-type':'application/json'},body,redirect:'manual'}));return json(await r.json(),r.status);}
   async function chatAllowed(peer){
    if(!env.NETWORKS)throw Error('policy unavailable');
    const origin='https://warlike-networks.pages.dev';
@@ -78,7 +79,10 @@ export async function onRequest({request,env,waitUntil}){
    await db.prepare('INSERT OR IGNORE INTO chat_direct(room_id,member_a,member_b) VALUES (?,?,?)').bind(room,a,z).run();
    await db.prepare("INSERT OR IGNORE INTO chat_rooms(id,name,description) VALUES (?,'Privé','Conversation privée')").bind(room).run();return json({room});
   }
-  if(path==='rooms'&&method==='GET'){const r=await db.prepare("SELECT r.id,COALESCE(p.username,r.name) AS name,r.description FROM chat_rooms r LEFT JOIN chat_direct d ON d.room_id=r.id LEFT JOIN chat_presence p ON p.user_id=CASE WHEN d.member_a=? THEN d.member_b ELSE d.member_a END WHERE (d.room_id IS NULL AND r.id NOT LIKE 'dm-%') OR d.member_a=? OR d.member_b=? ORDER BY r.rowid").bind(user.id,user.id,user.id).all();return json({rooms:r.results});}
+  if(path==='rooms'&&method==='GET'){
+   // peer : l'autre membre d'une conversation privée (pour lancer un appel depuis la conversation).
+   // last_at : date du dernier message écrit par quelqu'un d'autre (pour les indicateurs de non-lus).
+   const r=await db.prepare("SELECT r.id,COALESCE(p.username,r.name) AS name,r.description,CASE WHEN d.room_id IS NULL THEN NULL WHEN d.member_a=? THEN d.member_b ELSE d.member_a END AS peer,(SELECT m.created_at FROM chat_messages m WHERE m.room_id=r.id AND m.deleted_at IS NULL AND m.user_id<>? ORDER BY m.created_at DESC LIMIT 1) AS last_at FROM chat_rooms r LEFT JOIN chat_direct d ON d.room_id=r.id LEFT JOIN chat_presence p ON p.user_id=CASE WHEN d.member_a=? THEN d.member_b ELSE d.member_a END WHERE (d.room_id IS NULL AND r.id NOT LIKE 'dm-%') OR d.member_a=? OR d.member_b=? ORDER BY r.rowid").bind(user.id,user.id,user.id,user.id,user.id).all();return json({rooms:r.results});}
   if(path==='search'&&method==='GET'){
    const room=url.searchParams.get('room')||'general',q=(url.searchParams.get('q')||'').trim();
    if(q.length<2||q.length>100)return json({error:'Recherche : 2 à 100 caractères.'},400);
@@ -86,10 +90,26 @@ export async function onRequest({request,env,waitUntil}){
    const r=await db.prepare('SELECT id,username,text,created_at FROM chat_messages WHERE room_id=? AND deleted_at IS NULL AND instr(lower(text),lower(?))>0 ORDER BY created_at DESC,id DESC LIMIT 50').bind(room,q).all();return json({messages:r.results});
   }
   if(path==='messages'&&method==='GET'){
-   const room=url.searchParams.get('room')||'general',after=Number(url.searchParams.get('after')||0),afterId=url.searchParams.get('afterId')||'';
-   if(!/^[a-z0-9-]{1,48}$/.test(room)||!Number.isSafeInteger(after)||after<0||(afterId&&!/^[a-zA-Z0-9-]{1,64}$/.test(afterId)))return json({error:'Paramètres invalides.'},400);
+   const p=url.searchParams,room=p.get('room')||'general',after=Number(p.get('after')||0),afterId=p.get('afterId')||'',before=Number(p.get('before')||0),beforeId=p.get('beforeId')||'',since=Number(p.get('since')||0),now=Date.now();
+   const stamp=n=>Number.isSafeInteger(n)&&n>=0,ident=x=>!x||/^[a-zA-Z0-9-]{1,64}$/.test(x);
+   if(!/^[a-z0-9-]{1,48}$/.test(room)||!stamp(after)||!stamp(before)||!stamp(since)||!ident(afterId)||!ident(beforeId))return json({error:'Paramètres invalides.'},400);
    if(!await canRead(room))return json({error:'Salon inaccessible.'},404);
-   const r=await db.prepare('SELECT id,room_id,text,created_at,username,user_id FROM chat_messages WHERE room_id=? AND (created_at>? OR (created_at=? AND id>?)) AND deleted_at IS NULL ORDER BY created_at,id LIMIT 100').bind(room,after,after,afterId).all();return json({messages:r.results});
+   const columns='SELECT id,room_id,text,created_at,username,user_id FROM chat_messages WHERE room_id=? AND deleted_at IS NULL';
+   let messages,more=false;
+   if(before){
+    // Page précédente : les 50 messages qui précèdent le plus ancien déjà affiché.
+    const r=await db.prepare(columns+' AND (created_at<? OR (created_at=? AND id<?)) ORDER BY created_at DESC,id DESC LIMIT 51').bind(room,before,before,beforeId).all();
+    more=r.results.length>50;messages=r.results.slice(0,50).reverse();
+   }else if(!after&&!afterId){
+    // Ouverture d'une conversation : les 100 messages les plus récents, pas les 100 premiers.
+    const r=await db.prepare(columns+' ORDER BY created_at DESC,id DESC LIMIT 101').bind(room).all();
+    more=r.results.length>100;messages=r.results.slice(0,100).reverse();
+   }else{
+    const r=await db.prepare(columns+' AND (created_at>? OR (created_at=? AND id>?)) ORDER BY created_at,id LIMIT 100').bind(room,after,after,afterId).all();messages=r.results;
+   }
+   // Messages retirés par la modération depuis le dernier passage du client : il les efface sans recharger la page.
+   const removed=since?(await db.prepare('SELECT id FROM chat_messages WHERE room_id=? AND deleted_at>? LIMIT 200').bind(room,since).all()).results.map(x=>x.id):[];
+   return json({messages,more,removed,now});
   }
   if(path==='messages'&&method==='POST'){
    const b=await readBody(request),room=String(b.room||''),message=String(b.text||'').trim();if(!/^[a-z0-9-]{1,48}$/.test(room)||!message||message.length>2000)return json({error:'Message invalide (maximum 2 000 caractères).'},400);
@@ -108,6 +128,32 @@ export async function onRequest({request,env,waitUntil}){
     try{waitUntil(task);}catch{}
    }
    return json({ok:true},201);
+  }
+  if(path==='retract'&&method==='POST'){
+   // Chacun peut retirer ses propres messages, y compris en conversation privée.
+   const b=await readBody(request);if(typeof b.id!=='string'||!/^[a-zA-Z0-9-]{1,64}$/.test(b.id))return json({error:'Message invalide.'},400);
+   const r=await db.prepare('UPDATE chat_messages SET deleted_at=?,deleted_by=? WHERE id=? AND user_id=? AND deleted_at IS NULL').bind(Date.now(),user.id,b.id,user.id).run();
+   if(!r.meta.changes)return json({error:'Message introuvable.'},404);return json({ok:true});
+  }
+  if(path==='reactions'&&method==='GET'){
+   const room=url.searchParams.get('room')||'',after=Number(url.searchParams.get('after')||0);
+   if(!/^[a-z0-9-]{1,48}$/.test(room)||!Number.isSafeInteger(after)||after<0)return json({error:'Paramètres invalides.'},400);
+   if(!await canRead(room))return json({error:'Salon inaccessible.'},404);
+   const r=await db.prepare('SELECT x.message_id,x.emoji,COUNT(*) AS count,MAX(x.user_id=?) AS mine FROM chat_reactions x JOIN chat_messages m ON m.id=x.message_id WHERE m.room_id=? AND m.created_at>=? AND m.deleted_at IS NULL GROUP BY x.message_id,x.emoji ORDER BY MIN(x.created_at),MIN(x.rowid) LIMIT 1000').bind(user.id,room,after).all();
+   return json({reactions:r.results.map(x=>({message_id:x.message_id,emoji:x.emoji,count:x.count,mine:!!x.mine}))});
+  }
+  if(path==='react'&&method==='POST'){
+   // Bascule : une seconde demande identique retire la réaction.
+   const b=await readBody(request);if(typeof b.id!=='string'||!/^[a-zA-Z0-9-]{1,64}$/.test(b.id)||!REACTIONS.includes(b.emoji))return json({error:'Réaction invalide.'},400);
+   const message=await db.prepare('SELECT room_id FROM chat_messages WHERE id=? AND deleted_at IS NULL').bind(b.id).first();
+   if(!message||!await canRead(message.room_id))return json({error:'Message introuvable.'},404);
+   if(message.room_id.startsWith('dm-')){
+    const direct=await db.prepare('SELECT member_a,member_b FROM chat_direct WHERE room_id=?').bind(message.room_id).first();
+    if(!direct||!await chatAllowed(direct.member_a===user.id?direct.member_b:direct.member_a))return json({error:'Réaction privée non autorisée.'},403);
+   }
+   const removed=await db.prepare('DELETE FROM chat_reactions WHERE message_id=? AND user_id=? AND emoji=?').bind(b.id,user.id,b.emoji).run();
+   if(!removed.meta.changes)await db.prepare('INSERT OR IGNORE INTO chat_reactions(message_id,user_id,emoji,created_at) VALUES (?,?,?,?)').bind(b.id,user.id,b.emoji,Date.now()).run();
+   return json({ok:true,active:!removed.meta.changes});
   }
   if(path==='moderate'&&method==='POST'){
    if(user.role!=='owner')return json({error:'Réservé au propriétaire.'},403);const b=await readBody(request);if(typeof b.id!=='string'||!/^[a-zA-Z0-9-]{1,64}$/.test(b.id))return json({error:'Message invalide.'},400);

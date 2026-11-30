@@ -1,9 +1,33 @@
 # WarLike Chat
 
-Messagerie de salons WarLike connectée à WarLike Server. Les comptes et sessions sont vérifiés par le serveur commun ; les messages partagés sont enregistrés dans une base D1 dédiée.
+L'espace de travail d'équipe de WarLike, dans l'esprit de Teams : canaux, messages directs, présence, appels audio/vidéo et réunions. Les comptes et sessions sont vérifiés par WarLike Server ; les messages sont enregistrés dans une base D1 dédiée ; contacts, réunions, permissions et notifications passent par WarLike Networks.
 
-La page d’accueil ouvre le chat en ligne. Le prototype hors ligne reste disponible sur `/local` et conserve les données locales du navigateur. L’actualisation des salons utilise un polling HTTP de trois secondes.
+## Ce que fait l'application
 
-Le propriétaire peut retirer un message depuis le chat. Les nouveaux chargements masquent les messages retirés ; les autres utilisateurs déjà connectés peuvent devoir recharger la page. La modération centralisée depuis Tower, les messages privés, les appels et les visioconférences restent à développer.
+- **Canaux et messages directs** séparés dans la colonne de gauche, avec pastille de non-lus et compteur dans le titre de l'onglet.
+- **Présence et statut** : Disponible, Occupé, Absent, En réunion, Ne pas déranger, En appel — choisi depuis le chat ou la page d'appels.
+- **Conversation** : ouverture sur les messages les plus récents, messages plus anciens à la demande, saisie multiligne (Entrée envoie, Maj+Entrée va à la ligne), réponse avec citation, recherche dans la conversation.
+- **Réactions, mentions, suppression** : réactions par émoji (👍 ❤️ 😂 🎉 👀 ✅), mentions `@Nom` mises en évidence chez la personne citée, suppression de ses propres messages pour tout le monde.
+- **Appels** : boutons « Appel audio » et « Appel vidéo » dans l'en-tête d'un message direct ; alerte d'appel entrant affichée dans le chat ; bureau d'appels complet sur `/calls.html` (WebRTC, choix du micro et de la caméra, partage d'écran pendant un appel vidéo, historique).
+- **Modération** : le propriétaire retire un message d'un canal ; il disparaît chez les membres connectés en une quinzaine de secondes, sans rechargement.
+- **Réunions, contacts synchronisés, notifications Web Push** des messages privés.
+- `/local.html` : prototype hors ligne, données conservées dans le navigateur uniquement.
 
-Les comptes standards sont fournis par WarLike Server. Les adresses de chat ne sont pas des adresses e-mail Internet. Les échanges de deux comptes sur le déploiement Cloudflare doivent encore être vérifiés.
+## Limites actuelles
+
+- Actualisation par interrogation HTTP (3 s onglet visible, 15 s en arrière-plan), pas encore de WebSocket.
+- Appels à deux uniquement. Les relais TURN sont demandés à Networks (`/api/ice`) ; s'il n'en fournit pas, l'appel retombe sur un STUN public et peut échouer derrière certains pare-feu. Le partage d'écran demande un appel vidéo. Les réunions à plusieurs (SFU) et l'enregistrement restent à développer (voir `UNIFIED-COMMUNICATIONS.md`).
+- Pas encore de pièces jointes, de modification de message ni de fils de réponses ; les mentions ne déclenchent pas de notification.
+- Les non-lus sont mémorisés par navigateur, pas synchronisés entre appareils.
+
+## Tests
+
+```sh
+node tests/smoke.mjs
+node --test tests/networks-proxy.test.mjs tests/chat.test.mjs
+# Navigateur (playwright) : servir le dossier sur le port 8765 puis
+python3 -m http.server 8765 --bind 127.0.0.1 &
+node tests/browser-smoke.mjs && node tests/browser-multi-account.mjs && node tests/browser-calls.mjs
+```
+
+Détails serveur : `BACKEND.md`.
