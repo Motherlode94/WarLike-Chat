@@ -93,6 +93,7 @@ button:disabled{opacity:.5;cursor:default}
 .picker{display:inline-flex;gap:2px;vertical-align:middle}
 #feed article .picker button{font-size:16px;padding:2px 6px;margin:0;border-color:transparent}
 .no-reactions .react,.no-reactions .picker,.no-reactions .reactions{display:none}
+#typing{min-height:1.3em;margin:-4px 0;font-size:13px;font-style:italic;color:var(--wl-text-muted,#D4DCCA)}
 #sendForm{display:flex;gap:8px;align-items:flex-end;margin:0}
 #message{flex:1;min-width:0;resize:vertical;min-height:46px;max-height:40vh}
 

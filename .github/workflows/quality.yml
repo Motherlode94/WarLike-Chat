@@ -23,7 +23,7 @@ jobs:
       - name: Validate application DOM contracts
         run: node tests/smoke.mjs
       - name: Certify Networks proxy
-        run: node --test tests/networks-proxy.test.mjs tests/chat.test.mjs
+        run: node --test tests/networks-proxy.test.mjs tests/chat.test.mjs tests/typing.test.mjs
       - name: Install Chromium
         run: |
           npm init -y
@@ -36,3 +36,4 @@ jobs:
           node tests/browser-smoke.mjs
           node tests/browser-multi-account.mjs
           node tests/browser-calls.mjs
+          node tests/browser-typing.mjs

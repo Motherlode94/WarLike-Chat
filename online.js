@@ -345,6 +345,7 @@ async function refresh(reset = false) {
     const checkRemoved = !opening && removalCheck && ++pollCount % 5 === 0;
     const data = await api('messages?room=' + encodeURIComponent(room) + '&after=' + cursor + '&afterId=' + encodeURIComponent(cursorId) + (checkRemoved ? '&since=' + removalCheck : ''));
     if (generation !== epoch || !connected || room !== $('room').value) return;
+    renderTyping(data.typing);
     const feed = $('feed'), stick = opening || stickNext || nearBottom();
     let added = 0, fromOthers = 0, mentioned = false;
     for (const m of data.messages) {
@@ -515,6 +516,28 @@ $('searchForm').onsubmit = async e => {
   }
 };
 resetHooks.push(clearSearch);
+
+/* ---------- Indicateur de saisie ---------- */
+
+function renderTyping(names) {
+  const list = Array.isArray(names) ? names : [];
+  $('typing').textContent = !list.length ? ''
+    : list.length === 1 ? list[0] + ' est en train d’écrire…'
+    : list.length === 2 ? list.join(' et ') + ' sont en train d’écrire…'
+    : 'Plusieurs personnes sont en train d’écrire…';
+}
+let typingSent = 0, typingOff = false;
+// Pendant la saisie, un signal toutes les 3 s au plus. Si le service n'existe pas (migration absente), on n'insiste pas.
+$('message').addEventListener('input', () => {
+  if (!connected || typingOff || !$('message').value.trim() || Date.now() - typingSent < 3000) return;
+  typingSent = Date.now();
+  fetch('/api/typing', {method: 'POST', credentials: 'same-origin', headers: {'content-type': 'application/json'}, body: JSON.stringify({room: $('room').value})})
+    .then(r => { if (r.status === 503) typingOff = true; })
+    .catch(() => {});
+});
+$('sendForm').addEventListener('submit', () => { typingSent = 0; });
+$('room').addEventListener('change', () => { typingSent = 0; renderTyping([]); });
+resetHooks.push(() => { typingSent = 0; typingOff = false; renderTyping([]); });
 
 /* ---------- Statut de disponibilité ---------- */
 
