@@ -91,6 +91,9 @@ button:disabled{opacity:.5;cursor:default}
 #feed article button{padding:2px 8px;font-size:12px;background:transparent;margin-right:6px}
 #feed article.mentions-me{border-left:4px solid #e6b85c}
 .mention{font-weight:700;color:#e6b85c}
+.editor{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}
+.editor textarea{flex:1 1 100%;min-width:min(60vw,320px);resize:vertical}
+#feed article .editor button{font-size:13px;padding:6px 10px;margin:0}
 .reactions{display:flex;flex-wrap:wrap;gap:4px}
 .reactions:not(:empty){margin-bottom:6px}
 #feed article .reactions button{margin:0;padding:2px 8px;font-size:14px;border-radius:12px}

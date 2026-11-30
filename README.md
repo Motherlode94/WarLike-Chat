@@ -7,7 +7,7 @@ L'espace de travail d'équipe de WarLike, dans l'esprit de Teams : canaux, messa
 - **Canaux et messages directs** séparés dans la colonne de gauche, avec pastille de non-lus et compteur dans le titre de l'onglet.
 - **Présence et statut** : Disponible, Occupé, Absent, En réunion, Ne pas déranger, En appel — choisi depuis le chat ou la page d'appels.
 - **Conversation** : ouverture sur les messages les plus récents, messages plus anciens à la demande, saisie multiligne (Entrée envoie, Maj+Entrée va à la ligne), réponse avec citation, recherche dans la conversation.
-- **Réactions, mentions, suppression** : réactions par émoji (👍 ❤️ 😂 🎉 👀 ✅), mentions `@Nom` mises en évidence chez la personne citée, suppression de ses propres messages pour tout le monde.
+- **Réactions, mentions, modification, suppression** : réactions par émoji (👍 ❤️ 😂 🎉 👀 ✅), mentions `@Nom` mises en évidence chez la personne citée, modification de ses propres messages (marqués « modifié ») et suppression pour tout le monde.
 - **Appels** : boutons « Appel audio » et « Appel vidéo » dans l'en-tête d'un message direct ; alerte d'appel entrant affichée dans le chat ; bureau d'appels sur `/calls.html`, avec la même barre que les conversations (WebRTC, correspondant en grand et sa propre image en incrustation, choix du micro et de la caméra, partage d'écran pendant un appel vidéo, sonnerie mémorisée, historique).
 - **Modération** : le propriétaire retire un message d'un canal ; il disparaît chez les membres connectés en une quinzaine de secondes, sans rechargement.
 - **Création de canaux** par le propriétaire, depuis la colonne de gauche.

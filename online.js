@@ -259,12 +259,23 @@ function messageBody(text) {
 }
 
 function messageRow(m, room) {
-  const row = el('article'), head = el('b', m.username + ' · ' + when(m.created_at));
+  const row = el('article'), head = el('b');
   row.dataset.at = m.created_at;
-  const own = m.user_id === currentUser?.id, {p, mentionsMe} = messageBody(m.text);
-  head.title = new Date(m.created_at).toLocaleString('fr-FR');
+  const own = m.user_id === currentUser?.id;
+  let p = null;
+  /** (Ré)affiche le texte : à la création, après sa propre modification, ou quand un autre membre a modifié son message. */
+  row.applyEdit = (text, editedAt) => {
+    m.text = text;
+    if (editedAt) m.edited_at = editedAt;
+    const body = messageBody(text);
+    if (p?.isConnected) p.replaceWith(body.p);
+    p = body.p;
+    row.classList.toggle('mentions-me', body.mentionsMe && !own);
+    head.textContent = m.username + ' · ' + when(m.created_at) + (m.edited_at ? ' · modifié' : '');
+    head.title = new Date(m.created_at).toLocaleString('fr-FR') + (m.edited_at ? ' — modifié le ' + new Date(m.edited_at).toLocaleString('fr-FR') : '');
+  };
+  row.applyEdit(m.text, m.edited_at);
   row.classList.toggle('own', own);
-  row.classList.toggle('mentions-me', mentionsMe && !own);
   const reactions = el('div', null, 'reactions');
   row.append(head, p, reactions);
   row.append(button('Répondre', () => {
@@ -290,6 +301,33 @@ function messageRow(m, room) {
       notice('Message retiré.');
     } catch (e) { notice(e.message); }
   }, 'delete');
+  if (own) row.append(button('Modifier', () => {
+    if (!p.isConnected) return;   // édition déjà ouverte
+    const editor = el('form', null, 'editor'), area = el('textarea');
+    const close = () => editor.replaceWith(p);
+    area.value = m.text;
+    area.maxLength = 2000;
+    area.rows = 2;
+    area.required = true;
+    area.setAttribute('aria-label', 'Modifier le message');
+    area.onkeydown = e => {
+      if (e.key === 'Escape') close();
+      else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); editor.requestSubmit(); }
+    };
+    editor.onsubmit = async e => {
+      e.preventDefault();
+      const text = area.value.trim();
+      if (!text || text === m.text) { close(); return; }
+      try {
+        const {edited_at} = await post('edit', {id: m.id, text});
+        row.applyEdit(text, edited_at);
+        close();
+      } catch (err) { notice(err.message); }
+    };
+    editor.append(area, el('button', 'Enregistrer', 'primary'), button('Annuler', close));
+    p.replaceWith(editor);
+    area.focus();
+  }, 'edit'));
   if (own) row.append(remove('Supprimer', 'retract', 'Supprimer ce message pour tout le monde ?'));
   else if (currentUser?.role === 'owner' && !isDirect(room)) row.append(remove('Retirer', 'moderate', 'Retirer ce message du salon ?'));
   return row;
@@ -407,6 +445,7 @@ async function refresh(reset = false) {
     }
     if (checkRemoved) {
       for (const id of data.removed || []) { rows.get(id)?.remove(); rows.delete(id); }
+      for (const change of data.edited || []) rows.get(change.id)?.applyEdit(change.text, change.edited_at);
       if (data.removed?.length) syncDays();
       removalCheck = data.now || removalCheck;
     }

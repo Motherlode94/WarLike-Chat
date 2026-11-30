@@ -112,7 +112,14 @@ export async function onRequest({request,env,waitUntil}){
    const removed=since?(await db.prepare('SELECT id FROM chat_messages WHERE room_id=? AND deleted_at>? LIMIT 200').bind(room,since).all()).results.map(x=>x.id):[];
    // Qui est en train d'écrire ici (hors soi-même). Sans la table (migration 0008 non appliquée), la liste reste vide.
    let typing=[];try{typing=(await db.prepare('SELECT username FROM chat_typing WHERE room_id=? AND at>? AND user_id<>? ORDER BY at LIMIT 5').bind(room,now-6000,user.id).all()).results.map(x=>x.username);}catch{}
-   return json({messages,more,removed,now,typing});
+   // Messages modifiés : la marque « modifié » pour ceux qu'on renvoie, et le nouveau texte de ceux modifiés depuis le dernier passage.
+   // Sans la table (migration 0010 non appliquée), rien n'est marqué et le reste fonctionne.
+   let edited=[];
+   try{
+    if(messages.length){const marks=new Map((await db.prepare('SELECT message_id,edited_at FROM chat_edits WHERE room_id=? AND edited_at>=? LIMIT 500').bind(room,messages[0].created_at).all()).results.map(x=>[x.message_id,x.edited_at]));for(const m of messages)if(marks.has(m.id))m.edited_at=marks.get(m.id);}
+    if(since)edited=(await db.prepare('SELECT m.id,m.text,e.edited_at FROM chat_edits e JOIN chat_messages m ON m.id=e.message_id WHERE e.room_id=? AND e.edited_at>? AND m.deleted_at IS NULL LIMIT 100').bind(room,since).all()).results;
+   }catch{}
+   return json({messages,more,removed,now,typing,edited});
   }
   if(path==='messages'&&method==='POST'){
    const b=await readBody(request),room=String(b.room||''),message=String(b.text||'').trim();if(!/^[a-z0-9-]{1,48}$/.test(room)||!message||message.length>2000)return json({error:'Message invalide (maximum 2 000 caractères).'},400);
@@ -194,6 +201,22 @@ export async function onRequest({request,env,waitUntil}){
    const r=await db.prepare('INSERT OR IGNORE INTO chat_rooms(id,name,description) VALUES (?,?,?)').bind(id,name,description).run();
    if(!r.meta.changes)return json({error:'Ce canal existe déjà.'},409);
    return json({room:id},201);
+  }
+  if(path==='edit'&&method==='POST'){
+   // Chacun peut corriger ses propres messages ; les autres membres voient le nouveau texte et la mention « modifié ».
+   const b=await readBody(request),text=typeof b.text==='string'?b.text.trim():'';
+   if(typeof b.id!=='string'||!/^[a-zA-Z0-9-]{1,64}$/.test(b.id)||!text||text.length>2000)return json({error:'Modification invalide (maximum 2 000 caractères).'},400);
+   const message=await db.prepare('SELECT room_id FROM chat_messages WHERE id=? AND user_id=? AND deleted_at IS NULL').bind(b.id,user.id).first();
+   if(!message||!await canRead(message.room_id))return json({error:'Message introuvable.'},404);
+   if(message.room_id.startsWith('dm-')){
+    const direct=await db.prepare('SELECT member_a,member_b FROM chat_direct WHERE room_id=?').bind(message.room_id).first();
+    if(!direct||!await chatAllowed(direct.member_a===user.id?direct.member_b:direct.member_a))return json({error:'Envoi privé non autorisé.'},403);
+   }
+   const now=Date.now();
+   // La marque d'abord : si elle ne peut pas être enregistrée, le texte n'est pas changé en silence.
+   await db.prepare('INSERT INTO chat_edits(message_id,room_id,edited_at) VALUES (?,?,?) ON CONFLICT(message_id) DO UPDATE SET edited_at=excluded.edited_at').bind(b.id,message.room_id,now).run();
+   await db.prepare('UPDATE chat_messages SET text=? WHERE id=? AND user_id=? AND deleted_at IS NULL').bind(text,b.id,user.id).run();
+   return json({ok:true,edited_at:now});
   }
   if(path==='retract'&&method==='POST'){
    // Chacun peut retirer ses propres messages, y compris en conversation privée.

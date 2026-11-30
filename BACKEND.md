@@ -23,6 +23,8 @@ Fonction Cloudflare Pages unique : `functions/api/[[path]].js`.
 
 `0007_reactions.sql` crée la table des réactions. Tant qu'elle n'est pas appliquée, l'interface masque d'elle-même les réactions ; le reste fonctionne.
 
+`0010_edits.sql` crée la table des modifications de messages ; sans elle, modifier un message renvoie une erreur (le texte n'est pas changé) et le reste fonctionne.
+
 ## Routes principales
 
 | Route | Description |
@@ -46,5 +48,6 @@ Fonction Cloudflare Pages unique : `functions/api/[[path]].js`.
 | `GET /api/reactions?room=&after=` | Réactions agrégées des messages affichés : `{message_id, emoji, count, mine}` |
 | `POST /api/react` | Ajoute ou retire sa réaction (`id`, `emoji` parmi la liste autorisée) ; politique Networks en conversation privée |
 | `POST /api/ice` | Serveurs ICE/TURN fournis par Networks pour les appels |
+| `POST /api/edit` | Modifie son propre message (`id`, `text`) ; `GET /api/messages` renvoie `edited_at` sur les messages modifiés et, avec `since`, la liste `edited` des textes changés |
 
 Toutes les écritures exigent l'origine du site ; le cookie de session est `HttpOnly; Secure; SameSite=Strict`.
