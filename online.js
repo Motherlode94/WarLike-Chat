@@ -204,6 +204,7 @@ async function members() {
         } catch (e) { notice(e.message); }
       });
       b.title = 'Ouvrir une conversation privée avec ' + m.username;
+      b.dataset.name = m.username.toLocaleLowerCase();
       b.append(
         el('span', null, 'presence ' + (m.status || (m.online ? 'available' : 'offline'))),
         el('span', m.username, 'label'),
@@ -211,6 +212,7 @@ async function members() {
       );
       return b;
     }));
+    filterMembers();
     const before = $('room').value;
     await loadRooms();
     if (before !== $('room').value) { if (loading) pendingReset = true; else await refresh(true); }
@@ -219,6 +221,13 @@ async function members() {
   }
 }
 setInterval(members, 15000);
+
+/** Filtre de la liste des membres : masque sans reconstruire, pour ne pas perdre le focus. */
+function filterMembers() {
+  const query = $('memberFilter').value.trim().toLocaleLowerCase();
+  for (const b of $('members').children) b.hidden = !!query && !b.dataset.name.includes(query);
+}
+$('memberFilter').addEventListener('input', filterMembers);
 
 /* ---------- Fil de messages ---------- */
 
@@ -251,6 +260,7 @@ function messageBody(text) {
 
 function messageRow(m, room) {
   const row = el('article'), head = el('b', m.username + ' · ' + when(m.created_at));
+  row.dataset.at = m.created_at;
   const own = m.user_id === currentUser?.id, {p, mentionsMe} = messageBody(m.text);
   head.title = new Date(m.created_at).toLocaleString('fr-FR');
   row.classList.toggle('own', own);
@@ -276,6 +286,7 @@ function messageRow(m, room) {
       await post(path, {id: m.id});
       row.remove();
       rows.delete(m.id);
+      syncDays();
       notice('Message retiré.');
     } catch (e) { notice(e.message); }
   }, 'delete');
@@ -320,6 +331,34 @@ async function toggleReaction(id, emoji) {
   } catch (e) { notice(e.message); }
 }
 
+/* Repères de dates : « Aujourd'hui », « Hier », puis la date complète. */
+function dayLabel(at) {
+  const d = new Date(Number(at)), now = new Date(), same = (a, b) => a.toDateString() === b.toDateString();
+  if (same(d, now)) return 'Aujourd’hui';
+  if (same(d, new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))) return 'Hier';
+  return d.toLocaleDateString('fr-FR', {weekday: 'long', day: 'numeric', month: 'long', ...(d.getFullYear() !== now.getFullYear() ? {year: 'numeric'} : {})});
+}
+/**
+ * Place un séparateur avant le premier message de chaque journée.
+ * Ne modifie que ce qui doit l'être : la position de lecture ne bouge pas quand des messages arrivent.
+ */
+function syncDays() {
+  const feed = $('feed');
+  let previousDay = null;
+  for (const row of feed.querySelectorAll('article')) {
+    const day = new Date(Number(row.dataset.at)).toDateString(), label = dayLabel(row.dataset.at);
+    const before = row.previousElementSibling, separator = before?.classList.contains('day') ? before : null;
+    if (day === previousDay) separator?.remove();
+    else if (!separator) {
+      const added = el('div', label, 'day');
+      added.setAttribute('role', 'separator');
+      row.before(added);
+    } else if (separator.textContent !== label) separator.textContent = label;
+    previousDay = day;
+  }
+  for (const separator of feed.querySelectorAll('.day')) if (separator.nextElementSibling?.tagName !== 'ARTICLE') separator.remove();
+}
+
 function resetFeed() {
   feedGeneration++;
   cursor = 0;
@@ -359,6 +398,7 @@ async function refresh(reset = false) {
       if (m.user_id !== currentUser?.id) fromOthers = m.created_at;
       if (row.classList.contains('mentions-me')) mentioned = true;
     }
+    if (added) syncDays();
     if (fromOthers && !opening) notifyHidden((mentioned ? 'Vous avez été mentionné dans ' : 'Nouveau message dans ') + roomLabel(currentRoom()));
     if (opening) {
       $('loadOlder').hidden = !data.more;
@@ -366,6 +406,7 @@ async function refresh(reset = false) {
     }
     if (checkRemoved) {
       for (const id of data.removed || []) { rows.get(id)?.remove(); rows.delete(id); }
+      if (data.removed?.length) syncDays();
       removalCheck = data.now || removalCheck;
     }
     if (opening || checkRemoved) void loadReactions();
@@ -397,6 +438,7 @@ $('loadOlder').onclick = async () => {
       older.push(row);
     }
     feed.prepend(...older);
+    syncDays();
     if (data.messages.length) oldest = data.messages[0];
     $('loadOlder').hidden = !data.more;
     feed.scrollTop += feed.scrollHeight - height;   // la lecture reste à la même place
@@ -451,6 +493,7 @@ resetHooks.push(() => {
   memberList = [];
   readMap = null;
   $('members').replaceChildren();
+  $('memberFilter').value = '';
   $('room').replaceChildren();
   $('message').value = '';
   renderRooms();

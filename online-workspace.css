@@ -58,6 +58,8 @@ button:disabled{opacity:.5;cursor:default}
 .presence.busy,.presence.in_call,.presence.meeting,.presence.dnd{background:#e2776b;border-color:#e2776b}
 .presence.away{background:#e6b85c;border-color:#e6b85c}
 #members small{font-size:12px}
+#memberFilter{width:100%;margin-bottom:6px;padding:7px 10px;font-size:14px}
+#members:empty::after{content:"Aucun autre membre pour le moment.";font-size:13px;color:var(--wl-text-muted,#D4DCCA)}
 #channelPanel{margin-top:4px;border-top:0;padding-top:0}
 #channelPanel summary{color:var(--wl-text-muted,#D4DCCA);font-size:13px;padding:6px 10px}
 .exchange aside details{margin-top:14px;border-top:1px solid var(--wl-border,#596A5C);padding-top:8px}
@@ -79,6 +81,9 @@ button:disabled{opacity:.5;cursor:default}
 #loadOlder{border-radius:0;border-width:0 0 1px;background:transparent}
 #feed{flex:1;overflow:auto;padding:12px 16px}
 #feed:empty::after{content:"Aucun message dans cette conversation.";color:var(--wl-text-muted,#D4DCCA)}
+/* Repère de date entre deux journées de conversation */
+.day{display:flex;align-items:center;gap:12px;margin:14px 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--wl-text-muted,#D4DCCA)}
+.day::before,.day::after{content:"";flex:1;border-top:1px solid var(--wl-border,#596A5C)}
 #feed article{max-width:min(85%,720px);width:fit-content;margin:8px 0;padding:9px 12px;border-radius:12px;background:var(--wl-surface-alt,#37463D);overflow-wrap:anywhere}
 #feed article.own{margin-left:auto;background:var(--wl-surface,#233027);border:1px solid var(--wl-border,#596A5C)}
 #feed article b{font-size:13px;color:var(--wl-text-muted,#D4DCCA)}
