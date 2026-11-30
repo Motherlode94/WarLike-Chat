@@ -1,9 +1,40 @@
-# WarLike Chat
+# WarLike Chat — serveur
 
-Messagerie de salons WarLike connectée à WarLike Server. Les comptes et sessions sont vérifiés par le serveur commun ; les messages partagés sont enregistrés dans une base D1 dédiée.
+Fonction Cloudflare Pages unique : `functions/api/[[path]].js`.
 
-La page d’accueil ouvre le chat en ligne. Le prototype hors ligne reste disponible sur `/local` et conserve les données locales du navigateur. L’actualisation des salons utilise un polling HTTP de trois secondes.
+## Liaisons
 
-Le propriétaire peut retirer un message depuis le chat. Les nouveaux chargements masquent les messages retirés ; les autres utilisateurs déjà connectés peuvent devoir recharger la page. La modération centralisée depuis Tower, les messages privés, les appels et les visioconférences restent à développer.
+| Liaison | Rôle |
+| --- | --- |
+| `CHAT_DB` (D1) | Salons, messages, présence, conversations privées, appels, disponibilité |
+| `WARLIKE_SERVER` (service) | Connexion et vérification de session |
+| `NETWORKS` (service) | Contacts, réunions, politique des échanges privés, abonnements Push |
+| `CHAT_PUSH_DELIVERY` (service, facultatif) | Notification des messages privés (`docs/chat-push-delivery.md`) |
 
-Les comptes standards sont fournis par WarLike Server. Les adresses de chat ne sont pas des adresses e-mail Internet. Les échanges de deux comptes sur le déploiement Cloudflare doivent encore être vérifiés.
+## Migrations
+
+À appliquer dans l'ordre avec `wrangler d1 migrations apply`. `0001_chat.sql` est l'ancien schéma autonome, conservé pour l'historique.
+
+`0006_removed_index.sql` ajoute un index partiel pour la synchronisation des messages retirés. L'application fonctionne sans lui, mais chaque vérification parcourt alors tous les messages du salon : à appliquer avant ou juste après le déploiement.
+
+`0007_reactions.sql` crée la table des réactions. Tant qu'elle n'est pas appliquée, l'interface masque d'elle-même les réactions ; le reste fonctionne.
+
+## Routes principales
+
+| Route | Description |
+| --- | --- |
+| `GET /api/rooms` | Canaux publics et conversations privées de l'utilisateur. `peer` : l'autre membre d'une conversation privée ; `last_at` : dernier message écrit par quelqu'un d'autre |
+| `GET /api/messages?room=` | Sans curseur : les 100 messages les plus récents. `after`+`afterId` : nouveautés. `before`+`beforeId` : page précédente (50). `since` : identifiants retirés depuis cette date. Réponse `{messages, more, removed, now}` |
+| `POST /api/messages` | Envoi (2 000 caractères, un message par seconde ; politique Networks pour les conversations privées) |
+| `GET /api/search?room=&q=` | Recherche littérale dans une conversation autorisée |
+| `POST /api/direct` | Ouvre la conversation privée avec un membre |
+| `GET /api/members` | Présence et statut ; met à jour sa propre présence |
+| `GET` / `POST /api/availability` | Statut choisi |
+| `GET` / `POST /api/calls`, `GET /api/call-history` | Signalisation WebRTC à deux et historique |
+| `POST /api/moderate` | Retrait d'un message de canal par le propriétaire |
+| `POST /api/retract` | Suppression de son propre message (canal ou conversation privée) |
+| `GET /api/reactions?room=&after=` | Réactions agrégées des messages affichés : `{message_id, emoji, count, mine}` |
+| `POST /api/react` | Ajoute ou retire sa réaction (`id`, `emoji` parmi la liste autorisée) ; politique Networks en conversation privée |
+| `POST /api/ice` | Serveurs ICE/TURN fournis par Networks pour les appels |
+
+Toutes les écritures exigent l'origine du site ; le cookie de session est `HttpOnly; Secure; SameSite=Strict`.

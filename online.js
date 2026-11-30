@@ -1,72 +1,787 @@
-const $=id=>document.getElementById(id);let cursor=0,cursorId='',loading=false,connected=false,pendingReset=false,currentUser=null;const seen=new Set();let epoch=0;function clearSession(){if(typeof clearSearch==='function')clearSearch();epoch++;connected=false;currentUser=null;cursor=0;cursorId='';seen.clear();pendingReset=false;$('feed').replaceChildren();$('members').replaceChildren();$('room').replaceChildren();$('roomList').replaceChildren();$('activeRoom').textContent='Conversation';$('message').value='';$('who').textContent='';$('auth').hidden=false;$('chat').hidden=true;}
-const notice=s=>$('feedback').textContent=s;
-async function api(path,options={}){const r=await fetch('/api/'+path,{credentials:'same-origin',cache:'no-store',...options});let data;try{data=await r.json()}catch{throw Error('Le service est indisponible.')}if(!r.ok){if(r.status===401&&path!=='login'){clearSession();}throw Error(data.error||'Erreur réseau');}return data;}
-const post=(path,data)=>api(path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(data)});
-async function session(){try{const {user}=await api('me');if(!user||currentUser?.id!==user.id)clearSession();currentUser=user;connected=!!user;$('auth').hidden=connected;$('chat').hidden=!connected;if(user){$('who').textContent=user.username;notice('Compte authentifié. Chargement des salons…');try{await loadRooms();await members();await refresh(true);}catch(e){notice('Compte connecté, messagerie indisponible : '+e.message);}}else notice('Connecte-toi avec ton compte WarLike.');}catch(e){clearSession();notice(e.message);}}
-$('login').onsubmit=async e=>{e.preventDefault();const form=e.currentTarget,f=new FormData(form),button=form.querySelector('button');button.disabled=true;try{await post('login',{username:f.get('username'),password:f.get('password')});form.reset();await session();}catch(err){notice(err.message);}finally{button.disabled=false;}};
-$('logout').onclick=async()=>{try{await post('logout',{});clearSession();await session();}catch(e){notice(e.message);}};
-$('room').onchange=()=>{renderRooms();if(loading)pendingReset=true;else refresh(true);};
-async function refresh(reset=false){if(!connected||loading)return;loading=true;const generation=epoch;try{if(reset){cursor=0;cursorId='';seen.clear();$('feed').replaceChildren();}const room=$('room').value;const {messages}=await api('messages?room='+encodeURIComponent(room)+'&after='+cursor+'&afterId='+encodeURIComponent(cursorId));if(generation!==epoch||!connected||room!==$('room').value)return;for(const m of messages){if(seen.has(m.id))continue;seen.add(m.id);const row=document.createElement('article'),head=document.createElement('b'),text=document.createElement('p');head.textContent=m.username+' · '+new Date(m.created_at).toLocaleString('fr-FR');text.textContent=m.text;row.classList.toggle('own',m.user_id===currentUser?.id);row.append(head,text);const reply=document.createElement('button');reply.type='button';reply.textContent='Répondre';reply.onclick=()=>{const quote=m.text.replace(/\s+/g,' ').slice(0,180);$('message').value='↪ '+m.username+' : « '+quote+' »\n'+$('message').value;$('message').focus();};row.append(reply);if(currentUser?.role==='owner'&&!room.startsWith('dm-')){const del=document.createElement('button');del.type='button';del.className='delete';del.textContent='Retirer';del.onclick=async()=>{if(!confirm('Retirer ce message du salon ?'))return;try{await post('moderate',{id:m.id});row.remove();notice('Message retiré.');}catch(e){notice(e.message)}};row.append(del)}$('feed').append(row);cursor=m.created_at;cursorId=m.id;}$('feed').scrollTop=$('feed').scrollHeight;}catch(e){notice(e.message);}finally{loading=false;if(pendingReset){pendingReset=false;refresh(true);}}}
-$('sendForm').onsubmit=async e=>{e.preventDefault();try{await post('messages',{room:$('room').value,text:$('message').value});$('message').value='';await refresh();}catch(err){notice(err.message);}};
-$('loginSubmit').disabled=false;setInterval(()=>refresh(),3000);session();
-
-async function loadRooms(selected=$('room').value){const generation=epoch;const {rooms}=await api('rooms');if(generation!==epoch||!connected)return;$('room').replaceChildren(...rooms.map(r=>{const o=document.createElement('option');o.value=r.id;o.textContent=(r.id.startsWith('dm-')?'Privé · ':'# ')+r.name;return o;}));if(rooms.some(r=>r.id===selected))$('room').value=selected;renderRooms();}
-async function members(){if(!connected)return;try{const generation=epoch;const data=await api('members');if(!connected||generation!==epoch)return;$('members').replaceChildren(...data.members.map(m=>{const b=document.createElement('button');b.type='button';b.textContent=(m.online?'● ':'○ ')+m.username;b.onclick=async()=>{try{const {room}=await post('direct',{member:m.id});await loadRooms(room);if(loading)pendingReset=true;else await refresh(true);}catch(e){notice(e.message)}};return b;}));const before=$('room').value;await loadRooms();if(before!==$('room').value){if(loading)pendingReset=true;else await refresh(true);}}catch(e){notice(e.message);}}
-setInterval(members,15000);
-
-const searchForm=document.createElement('form'),searchInput=document.createElement('input'),searchButton=document.createElement('button'),searchResults=document.createElement('section');searchInput.placeholder='Rechercher dans ce salon';searchInput.setAttribute('aria-label','Rechercher dans ce salon');searchInput.minLength=2;searchInput.maxLength=100;searchInput.required=true;searchButton.textContent='Rechercher';searchResults.hidden=true;searchForm.append(searchInput,searchButton);$('feed').before(searchForm,searchResults);function clearSearch(){searchResults.replaceChildren();searchResults.hidden=true;searchInput.value='';}document.addEventListener('change',e=>{if(e.target===$('room'))clearSearch();});searchForm.onsubmit=async e=>{e.preventDefault();const generation=epoch,room=$('room').value;try{const {messages}=await api('search?room='+encodeURIComponent(room)+'&q='+encodeURIComponent(searchInput.value));if(generation!==epoch||!connected||room!==$('room').value)return;searchResults.replaceChildren();searchResults.hidden=false;const close=document.createElement('button');close.type='button';close.textContent='Fermer les résultats';close.onclick=clearSearch;searchResults.append(close);for(const m of messages){const item=document.createElement('p');item.textContent=m.username+' : '+m.text;searchResults.append(item);}if(!messages.length)searchResults.append('Aucun résultat.');}catch(e){notice(e.message);}};
-
-const clearMeetingSession=clearSession;clearSession=function(){$('meetingList').replaceChildren();$('meetingCreate').reset();$('meetingStatus').textContent='';$('meetingPanel').open=false;clearMeetingSession();};async function loadMeetings(){const e=epoch;if(!connected)return;try{const [d,m]=await Promise.all([api('meetings'),api('members')]);if(e!==epoch||!connected)return;$('meetingList').replaceChildren(...d.meetings.map(x=>{const card=document.createElement('article'),title=document.createElement('h3'),status=document.createElement('p');title.textContent=x.title;status.textContent=x.closed_at?'Terminée':'Salle créée — média non disponible';card.append(title,status);if(!x.closed_at&&x.host_id===currentUser.id){const select=document.createElement('select');for(const peer of m.members){const o=document.createElement('option');o.value=peer.id;o.textContent=peer.username;select.append(o);}const invite=document.createElement('button');invite.textContent='Inviter';invite.disabled=!select.options.length;invite.onclick=async()=>{if(e!==epoch)return;try{await post('meeting-invite',{id:x.id,user_id:select.value});if(e===epoch)$('meetingStatus').textContent='Invitation enregistrée.';}catch(err){if(e===epoch)$('meetingStatus').textContent=err.message;}};const end=document.createElement('button');end.textContent='Clôturer';end.onclick=async()=>{if(e!==epoch||!confirm('Clôturer cette salle ?'))return;try{await post('meeting-close',{id:x.id});if(e===epoch)await loadMeetings();}catch(err){if(e===epoch)$('meetingStatus').textContent=err.message;}};card.append(select,invite,end);}return card;}));}catch(err){if(e===epoch)$('meetingStatus').textContent=err.message;}}$('meetingRefresh').onclick=loadMeetings;$('meetingPanel').addEventListener('toggle',()=>{if($('meetingPanel').open)loadMeetings();});$('meetingCreate').onsubmit=async ev=>{ev.preventDefault();const e=epoch,form=ev.currentTarget;try{await post('meeting-create',{title:new FormData(form).get('title')});if(e===epoch){form.reset();await loadMeetings();}}catch(err){if(e===epoch)$('meetingStatus').textContent=err.message;}};
-
-const accountClear=clearSession;function showRecordings(open){$('recordingsPanel').hidden=!open;$('conversationWorkspace').hidden=open;$('accountMenu').open=false;if(open)$('closeRecordings').focus();else $('openRecordings').blur();}clearSession=function(){showRecordings(false);$('accountRole').textContent='';accountClear();};$('accountMenu').addEventListener('toggle',()=>{if($('accountMenu').open&&currentUser)$('accountRole').textContent=currentUser.role==='owner'?'Administrateur':'Membre';});$('openRecordings').onclick=()=>{if(connected)showRecordings(true);};$('closeRecordings').onclick=()=>{showRecordings(false);$('accountMenu').querySelector('summary').focus();};$('logout').onclick=async()=>{const button=$('logout');button.disabled=true;try{await post('logout',{});clearSession();notice('Déconnecté.');}catch(e){notice('Déconnexion non confirmée : '+e.message);}finally{button.disabled=false;}};
-
-let sharedGeneration=0;const previousSharedReset=clearSession;clearSession=function(){sharedGeneration++;$('sharedContactList').replaceChildren();$('sharedContactForm').reset();$('sharedSearch').value='';$('sharedContactStatus').textContent='';$('sharedContacts').open=false;previousSharedReset();};async function loadSharedContacts(){const e=++sharedGeneration;if(!(connected))return;try{const d=await api('contacts');if(e!==sharedGeneration||!(connected))return;$('sharedContactList').replaceChildren(...d.contacts.filter(c=>(c.name+' '+c.number).toLocaleLowerCase().includes($('sharedSearch').value.trim().toLocaleLowerCase())).sort((a,b)=>Number(!!b.favorite)-Number(!!a.favorite)||a.name.localeCompare(b.name,'fr')).map(c=>{const li=document.createElement('li');li.textContent=c.name+' · '+c.number+' ';const btn=document.createElement('button');btn.type='button';btn.textContent='Supprimer';btn.onclick=async()=>{if(e!==sharedGeneration||!confirm('Supprimer ce contact partagé ?'))return;try{await post('contact-delete',{number:c.number});if(e===sharedGeneration)await loadSharedContacts();}catch(err){if(e===sharedGeneration)$('sharedContactStatus').textContent=err.message;}};li.append(btn);for(const flag of ['favorite','blocked']){const control=document.createElement('button');control.type='button';control.textContent=flag==='favorite'?(c.favorite?'Retirer des favoris':'Favori'):(c.blocked?'Débloquer':'Bloquer');control.onclick=async()=>{if(e!==sharedGeneration)return;if(flag==='blocked'&&!confirm(control.textContent+' ce contact ?'))return;try{await post('contact-flags',{number:c.number,favorite:!!c.favorite,blocked:!!c.blocked,[flag]:!c[flag]});if(e===sharedGeneration)await loadSharedContacts();}catch(err){if(e===sharedGeneration)$('sharedContactStatus').textContent=err.message;}};li.append(control);}return li;}));$('sharedContactStatus').textContent=d.contacts.length+' contacts';}catch(err){if(e===sharedGeneration)$('sharedContactStatus').textContent=err.message;}}$('sharedContactRefresh').onclick=loadSharedContacts;$('sharedContacts').addEventListener('toggle',()=>{if($('sharedContacts').open)loadSharedContacts();});$('sharedContactForm').onsubmit=async ev=>{ev.preventDefault();if(!(connected))return;const e=sharedGeneration,form=ev.currentTarget;try{await post('contact-save',Object.fromEntries(new FormData(form)));if(e===sharedGeneration){form.reset();await loadSharedContacts();}}catch(err){if(e===sharedGeneration)$('sharedContactStatus').textContent=err.message;}};
-
-$('sharedSearch').addEventListener('change',loadSharedContacts);const sharedTimer=setInterval(()=>{if((connected)&&$('sharedContacts').open&&!document.hidden&&!$('sharedContacts').contains(document.activeElement))loadSharedContacts();},15000);window.addEventListener('pagehide',()=>clearInterval(sharedTimer));
-
-let pushBusy=false,pushRenew=null;
-const pushOwnerKey='warlike-chat-push-owner';
-function pushOwner(){try{return localStorage.getItem(pushOwnerKey);}catch{return null;}}
-function setPushOwner(id){try{if(id)localStorage.setItem(pushOwnerKey,id);else localStorage.removeItem(pushOwnerKey);}catch{}}
-function schedulePushRenew(sub,e){stopPushRenew();pushRenew=setInterval(()=>{if(connected&&e===epoch)registerChatPush(sub,e).catch(err=>{stopPushRenew();if(e===epoch)$('pushStatus').textContent='Renouvellement impossible : '+err.message;});},20*60*1000);}
-async function restoreChatPush(){if(pushBusy||!connected||!('serviceWorker' in navigator)||!('PushManager' in window))return;const e=epoch;pushBusy=true;try{const reg=await navigator.serviceWorker.getRegistration('/');const sub=await reg?.pushManager.getSubscription();if(!connected||e!==epoch)return;if(!sub){setPushOwner(null);return;}if(pushOwner()!==currentUser.id||Notification.permission!=='granted'){await revokeChatPush();return;}await registerChatPush(sub,e);$('pushToggle').textContent='Désactiver les notifications';$('pushStatus').textContent='Abonnement restauré. Livraison serveur à confirmer.';schedulePushRenew(sub,e);}catch(err){if(e===epoch)$('pushStatus').textContent=err.message;}finally{pushBusy=false;}}
-
-function stopPushRenew(){clearInterval(pushRenew);pushRenew=null;}
-async function revokeChatPush(remote=false){
- stopPushRenew();
- let failure; if(remote)try{await post('push-revoke-session',{app:'chat'});}catch(err){failure=err;}
- if(!('serviceWorker' in navigator)){if(failure)throw failure;return;}
- const reg=await navigator.serviceWorker.getRegistration('/');
- const sub=await reg?.pushManager.getSubscription();
- if(sub)await sub.unsubscribe();
- setPushOwner(null);
- if(reg)for(const n of await reg.getNotifications())n.close();
- if(failure)throw failure;
-}
-async function registerChatPush(sub,e){if(!connected||e!==epoch)throw Error('Session modifiée');await post('push-subscribe',{app:'chat',subscription:sub.toJSON()});if(!connected||e!==epoch){await sub.unsubscribe();throw Error('Session modifiée');}}
-$('pushToggle').onclick=async()=>{
- if(pushBusy||!connected)return;pushBusy=true;const e=epoch,button=$('pushToggle');button.disabled=true;
- try{
- if(!('Notification' in window)||!('serviceWorker' in navigator)||!('PushManager' in window))throw Error('Web Push indisponible');
- const old=await navigator.serviceWorker.getRegistration('/');
- const existing=await old?.pushManager.getSubscription();
- if(existing){await revokeChatPush(true);button.textContent='Activer les notifications';$('pushStatus').textContent='Notifications désactivées sur cet appareil.';return;}
- const permission=await Notification.requestPermission();if(permission!=='granted')throw Error('Permission non accordée');
- const cfg=await api('push-config');if(!cfg.available||!cfg.publicKey)throw Error('Serveur Push non configuré');
- const reg=await navigator.serviceWorker.register('/sw.js');await navigator.serviceWorker.ready;
- if(!connected||e!==epoch)return;
- const key=Uint8Array.from(atob(cfg.publicKey.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0));
- const sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
- try{await registerChatPush(sub,e);}catch(err){await sub.unsubscribe();throw err;}
- setPushOwner(currentUser.id);button.textContent='Désactiver les notifications';$('pushStatus').textContent='Abonnement enregistré. Livraison serveur à confirmer.';
- schedulePushRenew(sub,e);
- }catch(err){if(e===epoch)$('pushStatus').textContent=err.message;}finally{pushBusy=false;button.disabled=false;}
+// WarLike Chat en ligne : canaux, messages directs, présence, non-lus, réunions, contacts et notifications.
+const $ = id => document.getElementById(id);
+const el = (tag, text, className) => {
+  const node = document.createElement(tag);
+  if (text != null) node.textContent = text;
+  if (className) node.className = className;
+  return node;
 };
-const previousPushClear=clearSession;clearSession=function(){stopPushRenew();$('pushToggle').textContent='Activer les notifications';$('pushStatus').textContent='';previousPushClear();};
-const previousPushLogout=$('logout').onclick;$('logout').onclick=async()=>{if(pushBusy)return;pushBusy=true;$('pushToggle').disabled=true;try{try{await revokeChatPush();}finally{await previousPushLogout();}}catch(err){notice('Désactivation Push impossible : '+err.message);}finally{pushBusy=false;$('pushToggle').disabled=false;}};
+const button = (label, onclick, className) => {
+  const b = el('button', label, className);
+  b.type = 'button';
+  b.onclick = onclick;
+  return b;
+};
+const notice = text => { $('feedback').textContent = text; };
+const STATUS = {available: 'Disponible', busy: 'Occupé', away: 'Absent', meeting: 'En réunion', dnd: 'Ne pas déranger', in_call: 'En appel', offline: 'Hors ligne'};
 
-const previousPushSession=session;session=async function(){await previousPushSession();if(connected)await restoreChatPush();};
-// Initial session starts before this module section; restore once it is ready.
-let pushInitialRestored=false;const pushBootstrap=setInterval(()=>{if(connected&&!pushInitialRestored){pushInitialRestored=true;clearInterval(pushBootstrap);void restoreChatPush();}},1000);window.addEventListener('pagehide',()=>{clearInterval(pushBootstrap);stopPushRenew();});
+/* ---------- Session ---------- */
 
-function renderRooms(){const select=$('room');$('activeRoom').textContent=select.selectedOptions[0]?.textContent||'Conversation';$('roomList').replaceChildren(...Array.from(select.options,o=>{const b=document.createElement('button');b.type='button';b.textContent=o.textContent;b.setAttribute('aria-current',String(o.value===select.value));b.onclick=()=>{select.value=o.value;select.dispatchEvent(new Event('change',{bubbles:true}));};return b;}));}
+let currentUser = null, connected = false, epoch = 0;
+const resetHooks = [];   // chaque module y range son propre nettoyage de session
+
+function clearSession() {
+  epoch++;
+  connected = false;
+  currentUser = null;
+  for (const hook of resetHooks) hook();
+  $('who').textContent = '';
+  $('accountRole').textContent = '';
+  $('accountMenu').open = false;
+  $('accountMenu').hidden = true;
+  $('auth').hidden = false;
+  $('chat').hidden = true;
+}
+
+async function api(path, options = {}) {
+  const r = await fetch('/api/' + path, {credentials: 'same-origin', cache: 'no-store', ...options});
+  let data;
+  try { data = await r.json(); } catch { throw Error('Le service est indisponible.'); }
+  if (!r.ok) {
+    if (r.status === 401 && path !== 'login') clearSession();
+    throw Error(data.error || 'Erreur réseau');
+  }
+  return data;
+}
+const post = (path, data) => api(path, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(data)});
+
+async function session() {
+  try {
+    const {user} = await api('me');
+    if (!user || currentUser?.id !== user.id) clearSession();
+    currentUser = user;
+    connected = !!user;
+    $('auth').hidden = connected;
+    $('chat').hidden = !connected;
+    $('accountMenu').hidden = !connected;
+    if (!user) { notice('Connecte-toi avec ton compte WarLike.'); return; }
+    $('who').textContent = user.username;
+    notice('Compte authentifié. Chargement des salons…');
+    try {
+      await loadRooms();
+      await members();
+      await refresh(true);
+      notice('');
+    } catch (e) {
+      notice('Compte connecté, messagerie indisponible : ' + e.message);
+    }
+    void loadAvailability();
+    void checkCalls();
+    await restoreChatPush();
+  } catch (e) {
+    clearSession();
+    notice(e.message);
+  }
+}
+
+$('login').onsubmit = async e => {
+  e.preventDefault();
+  const form = e.currentTarget, f = new FormData(form), submit = form.querySelector('button');
+  submit.disabled = true;
+  try {
+    await post('login', {username: f.get('username'), password: f.get('password')});
+    form.reset();
+    await session();
+  } catch (err) {
+    notice(err.message);
+  } finally {
+    submit.disabled = false;
+  }
+};
+
+/* ---------- Non-lus (mémorisés par compte, dans ce navigateur) ---------- */
+
+let rooms = [], readMap = null;
+const readKey = () => 'warlike-chat-read:' + currentUser.id;
+function loadRead() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(readKey()) || 'null');
+    return stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : null;
+  } catch { return null; }
+}
+function saveRead() {
+  try { localStorage.setItem(readKey(), JSON.stringify(readMap)); } catch {}
+}
+const isUnread = r => !!r.last_at && r.last_at > (readMap?.[r.id] || 0);
+function markRead(room, at) {
+  if (!readMap || !at || at <= (readMap[room] || 0)) return false;
+  readMap[room] = at;
+  saveRead();
+  return true;
+}
+function updateTitle() {
+  const count = rooms.filter(isUnread).length;
+  document.title = (count ? '(' + count + ') ' : '') + 'WarLike Chat';
+}
+
+/* ---------- Canaux et messages directs ---------- */
+
+let memberList = [];
+const isDirect = id => id.startsWith('dm-');
+const currentRoom = () => rooms.find(r => r.id === $('room').value);
+
+function selectRoom(id) {
+  $('room').value = id;
+  $('room').dispatchEvent(new Event('change', {bubbles: true}));
+}
+
+function renderRooms() {
+  const select = $('room'), active = currentRoom();
+  const entry = r => {
+    const unread = r.id !== select.value && isUnread(r) || r.id === select.value && document.hidden && isUnread(r);
+    const b = button(null, () => selectRoom(r.id), unread ? 'unread' : '');
+    b.setAttribute('aria-current', String(r.id === select.value));
+    if (isDirect(r.id)) {
+      const status = memberList.find(m => m.id === r.peer)?.status || 'offline';
+      const dot = el('span', null, 'presence ' + status);
+      dot.title = STATUS[status] || '';
+      b.append(dot);
+    }
+    b.append(el('span', (isDirect(r.id) ? '' : '# ') + r.name, 'label'));
+    if (unread) {
+      const dot = el('span', null, 'unread-dot');
+      dot.title = 'Nouveaux messages';
+      b.append(dot, el('span', ' (nouveaux messages)', 'sr-only'));
+    }
+    return b;
+  };
+  $('roomList').replaceChildren(...rooms.filter(r => !isDirect(r.id)).map(entry));
+  $('directList').replaceChildren(...rooms.filter(r => isDirect(r.id)).map(entry));
+
+  $('activeRoom').textContent = active ? (isDirect(active.id) ? active.name : '# ' + active.name) : 'Conversation';
+  const peer = active && isDirect(active.id) ? memberList.find(m => m.id === active.peer) : null;
+  $('activeStatus').textContent = active ? (isDirect(active.id) ? (peer ? STATUS[peer.status] || '' : 'Conversation privée') : active.description || '') : '';
+  for (const [id, kind] of [['audioCall', 'audio'], ['videoCall', 'video']]) {
+    $(id).hidden = !active?.peer;
+    if (active?.peer) $(id).href = '/calls.html?peer=' + encodeURIComponent(active.peer) + '&kind=' + kind;
+    else $(id).removeAttribute('href');
+  }
+  updateTitle();
+}
+
+async function loadRooms(selected = $('room').value) {
+  const generation = epoch;
+  const data = await api('rooms');
+  if (generation !== epoch || !connected) return;
+  rooms = data.rooms;
+  if (!readMap) {
+    // Première visite sur ce navigateur : tout l'existant est considéré comme lu.
+    readMap = loadRead();
+    if (!readMap) { readMap = Object.fromEntries(rooms.map(r => [r.id, r.last_at || 0])); saveRead(); }
+  }
+  $('room').replaceChildren(...rooms.map(r => new Option((isDirect(r.id) ? 'Privé · ' : '# ') + r.name, r.id)));
+  if (rooms.some(r => r.id === selected)) $('room').value = selected;
+  renderRooms();
+}
+
+$('room').onchange = () => {
+  clearSearch();
+  renderRooms();
+  if (loading) pendingReset = true; else void refresh(true);
+};
+
+async function members() {
+  if (!connected) return;
+  try {
+    const generation = epoch;
+    const data = await api('members');
+    if (!connected || generation !== epoch) return;
+    memberList = data.members;
+    $('members').replaceChildren(...memberList.map(m => {
+      const b = button(null, async () => {
+        try {
+          const {room} = await post('direct', {member: m.id});
+          await loadRooms(room);
+          clearSearch();
+          if (loading) pendingReset = true; else await refresh(true);
+          $('message').focus();
+        } catch (e) { notice(e.message); }
+      });
+      b.title = 'Ouvrir une conversation privée avec ' + m.username;
+      b.append(
+        el('span', null, 'presence ' + (m.status || (m.online ? 'available' : 'offline'))),
+        el('span', m.username, 'label'),
+        el('small', STATUS[m.status] || (m.online ? 'En ligne' : 'Hors ligne')),
+      );
+      return b;
+    }));
+    const before = $('room').value;
+    await loadRooms();
+    if (before !== $('room').value) { if (loading) pendingReset = true; else await refresh(true); }
+  } catch (e) {
+    notice(e.message);
+  }
+}
+setInterval(members, 15000);
+
+/* ---------- Fil de messages ---------- */
+
+let cursor = 0, cursorId = '', oldest = null, loading = false, pendingReset = false;
+let feedGeneration = 0, removalCheck = 0, pollCount = 0, stickNext = false, olderBusy = false;
+const rows = new Map();   // id du message → élément affiché
+
+function when(at) {
+  const d = new Date(at), today = new Date().toDateString() === d.toDateString();
+  return today ? d.toLocaleTimeString('fr-FR', {hour: '2-digit', minute: '2-digit'}) : d.toLocaleString('fr-FR', {dateStyle: 'short', timeStyle: 'short'});
+}
+const nearBottom = () => { const f = $('feed'); return f.scrollHeight - f.scrollTop - f.clientHeight < 80; };
+
+/** Corps du message, avec les mentions @Nom des membres connus mises en évidence. */
+function messageBody(text) {
+  const p = el('p');
+  const names = [currentUser?.username, ...memberList.map(m => m.username)].filter(Boolean)
+    .map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).sort((a, b) => b.length - a.length);
+  let mentionsMe = false, last = 0;
+  if (names.length) {
+    for (const match of text.matchAll(new RegExp('@(' + names.join('|') + ')(?![\\p{L}\\p{N}_])', 'giu'))) {
+      p.append(text.slice(last, match.index), el('span', match[0], 'mention'));
+      last = match.index + match[0].length;
+      if (match[1].toLocaleLowerCase() === currentUser.username.toLocaleLowerCase()) mentionsMe = true;
+    }
+  }
+  p.append(text.slice(last));
+  return {p, mentionsMe};
+}
+
+function messageRow(m, room) {
+  const row = el('article'), head = el('b', m.username + ' · ' + when(m.created_at));
+  const own = m.user_id === currentUser?.id, {p, mentionsMe} = messageBody(m.text);
+  head.title = new Date(m.created_at).toLocaleString('fr-FR');
+  row.classList.toggle('own', own);
+  row.classList.toggle('mentions-me', mentionsMe && !own);
+  const reactions = el('div', null, 'reactions');
+  row.append(head, p, reactions);
+  row.append(button('Répondre', () => {
+    const quote = m.text.replace(/\s+/g, ' ').slice(0, 180);
+    $('message').value = '↪ ' + m.username + ' : « ' + quote + ' »\n' + $('message').value;
+    $('message').focus();
+  }));
+  const picker = el('span', null, 'picker');
+  picker.hidden = true;
+  for (const emoji of REACTIONS) {
+    const choice = button(emoji, () => { picker.hidden = true; void toggleReaction(m.id, emoji); });
+    choice.setAttribute('aria-label', 'Réagir avec ' + emoji);
+    picker.append(choice);
+  }
+  row.append(button('Réagir', () => { picker.hidden = !picker.hidden; }, 'react'), picker);
+  const remove = (label, path, question) => button(label, async () => {
+    if (!confirm(question)) return;
+    try {
+      await post(path, {id: m.id});
+      row.remove();
+      rows.delete(m.id);
+      notice('Message retiré.');
+    } catch (e) { notice(e.message); }
+  }, 'delete');
+  if (own) row.append(remove('Supprimer', 'retract', 'Supprimer ce message pour tout le monde ?'));
+  else if (currentUser?.role === 'owner' && !isDirect(room)) row.append(remove('Retirer', 'moderate', 'Retirer ce message du salon ?'));
+  return row;
+}
+
+/* Réactions : chargées à l'ouverture puis rafraîchies avec la vérification des messages retirés. */
+const REACTIONS = ['👍', '❤️', '😂', '🎉', '👀', '✅'];
+let reactionsReady = false;
+async function loadReactions() {
+  if (!connected || !oldest || document.body.classList.contains('no-reactions')) return;
+  const generation = feedGeneration;
+  try {
+    const {reactions} = await api('reactions?room=' + encodeURIComponent($('room').value) + '&after=' + oldest.created_at);
+    reactionsReady = true;
+    if (generation !== feedGeneration) return;
+    const byMessage = new Map();
+    for (const r of reactions) byMessage.set(r.message_id, [...(byMessage.get(r.message_id) || []), r]);
+    for (const [id, row] of rows) {
+      const bar = row.querySelector('.reactions'), list = byMessage.get(id) || [];
+      const signature = list.map(r => r.emoji + r.count + r.mine).join('|');
+      if (bar.dataset.signature === signature) continue;
+      bar.dataset.signature = signature;
+      bar.replaceChildren(...list.map(r => {
+        const chip = button(r.emoji + ' ' + r.count, () => toggleReaction(id, r.emoji));
+        chip.setAttribute('aria-pressed', String(r.mine));
+        chip.title = r.mine ? 'Retirer ma réaction' : 'Réagir aussi';
+        return chip;
+      }));
+    }
+  } catch {
+    // Service de réactions absent (migration non appliquée) : on retire simplement la fonction de l'interface.
+    if (!reactionsReady) document.body.classList.add('no-reactions');
+  }
+}
+async function toggleReaction(id, emoji) {
+  try {
+    await post('react', {id, emoji});
+    await loadReactions();
+  } catch (e) { notice(e.message); }
+}
+
+function resetFeed() {
+  feedGeneration++;
+  cursor = 0;
+  cursorId = '';
+  oldest = null;
+  removalCheck = 0;
+  pollCount = 0;
+  rows.clear();
+  $('feed').replaceChildren();
+  $('loadOlder').hidden = true;
+}
+
+async function refresh(reset = false) {
+  if (!connected || loading) return;
+  loading = true;
+  const generation = epoch;
+  try {
+    if (reset) resetFeed();
+    const room = $('room').value;
+    if (!room) return;
+    const opening = !cursor && !cursorId;
+    // Les messages retirés par la modération sont vérifiés un passage sur cinq (toutes les 15 s environ).
+    const checkRemoved = !opening && removalCheck && ++pollCount % 5 === 0;
+    const data = await api('messages?room=' + encodeURIComponent(room) + '&after=' + cursor + '&afterId=' + encodeURIComponent(cursorId) + (checkRemoved ? '&since=' + removalCheck : ''));
+    if (generation !== epoch || !connected || room !== $('room').value) return;
+    const feed = $('feed'), stick = opening || stickNext || nearBottom();
+    let added = 0, fromOthers = 0;
+    for (const m of data.messages) {
+      if (rows.has(m.id)) continue;
+      const row = messageRow(m, room);
+      rows.set(m.id, row);
+      feed.append(row);
+      cursor = m.created_at;
+      cursorId = m.id;
+      oldest ??= m;
+      added++;
+      if (m.user_id !== currentUser?.id) fromOthers = m.created_at;
+    }
+    if (opening) {
+      $('loadOlder').hidden = !data.more;
+      removalCheck = data.now || Date.now();
+    }
+    if (checkRemoved) {
+      for (const id of data.removed || []) { rows.get(id)?.remove(); rows.delete(id); }
+      removalCheck = data.now || removalCheck;
+    }
+    if (opening || checkRemoved) void loadReactions();
+    // On ne ramène en bas que si l'utilisateur y était déjà : il peut relire l'historique tranquillement.
+    if (added && stick) { feed.scrollTop = feed.scrollHeight; stickNext = false; }
+    const entry = currentRoom();
+    if (entry && fromOthers > (entry.last_at || 0)) entry.last_at = fromOthers;
+    if (!document.hidden ? markRead(room, Math.max(cursor, entry?.last_at || 0)) : fromOthers) renderRooms();
+  } catch (e) {
+    notice(e.message);
+  } finally {
+    loading = false;
+    if (pendingReset) { pendingReset = false; void refresh(true); }
+  }
+}
+
+$('loadOlder').onclick = async () => {
+  if (!oldest || olderBusy || !connected) return;
+  olderBusy = true;
+  const generation = feedGeneration, room = $('room').value, feed = $('feed');
+  try {
+    const data = await api('messages?room=' + encodeURIComponent(room) + '&before=' + oldest.created_at + '&beforeId=' + encodeURIComponent(oldest.id));
+    if (generation !== feedGeneration || !connected) return;
+    const height = feed.scrollHeight, older = [];
+    for (const m of data.messages) {
+      if (rows.has(m.id)) continue;
+      const row = messageRow(m, room);
+      rows.set(m.id, row);
+      older.push(row);
+    }
+    feed.prepend(...older);
+    if (data.messages.length) oldest = data.messages[0];
+    $('loadOlder').hidden = !data.more;
+    feed.scrollTop += feed.scrollHeight - height;   // la lecture reste à la même place
+    void loadReactions();
+  } catch (e) {
+    notice(e.message);
+  } finally {
+    olderBusy = false;
+  }
+};
+
+$('sendForm').onsubmit = async e => {
+  e.preventDefault();
+  const submit = e.currentTarget.querySelector('button'), text = $('message').value;
+  if (!text.trim()) return;
+  submit.disabled = true;
+  try {
+    await post('messages', {room: $('room').value, text});
+    $('message').value = '';
+    notice('');
+    stickNext = true;
+    await refresh();
+  } catch (err) {
+    notice(err.message);
+  } finally {
+    submit.disabled = false;
+  }
+};
+$('message').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('sendForm').requestSubmit(); }
+});
+
+// Onglet visible : toutes les 3 s. Onglet en arrière-plan : toutes les 15 s, pour le compteur du titre.
+let lastRefresh = 0;
+setInterval(() => {
+  if (document.hidden && Date.now() - lastRefresh < 15000) return;
+  lastRefresh = Date.now();
+  void refresh();
+}, 3000);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || !connected) return;
+  markRead($('room').value, Math.max(cursor, currentRoom()?.last_at || 0));
+  renderRooms();
+  void refresh();
+});
+
+resetHooks.push(() => {
+  resetFeed();
+  pendingReset = false;
+  stickNext = false;
+  rooms = [];
+  memberList = [];
+  readMap = null;
+  $('members').replaceChildren();
+  $('room').replaceChildren();
+  $('message').value = '';
+  renderRooms();
+});
+
+/* ---------- Recherche ---------- */
+
+function clearSearch() {
+  $('searchResults').replaceChildren();
+  $('searchResults').hidden = true;
+  $('searchInput').value = '';
+}
+$('searchForm').onsubmit = async e => {
+  e.preventDefault();
+  const generation = epoch, room = $('room').value, results = $('searchResults');
+  try {
+    const {messages} = await api('search?room=' + encodeURIComponent(room) + '&q=' + encodeURIComponent($('searchInput').value));
+    if (generation !== epoch || !connected || room !== $('room').value) return;
+    results.replaceChildren(button('Fermer les résultats', clearSearch));
+    results.hidden = false;
+    for (const m of messages) results.append(el('p', m.username + ' · ' + when(m.created_at) + ' : ' + m.text));
+    if (!messages.length) results.append(el('p', 'Aucun résultat.'));
+  } catch (err) {
+    notice(err.message);
+  }
+};
+resetHooks.push(clearSearch);
+
+/* ---------- Statut de disponibilité ---------- */
+
+async function loadAvailability() {
+  const generation = epoch;
+  try {
+    const {status} = await api('availability');
+    if (generation === epoch && connected) $('availability').value = status;
+  } catch {}
+}
+$('availability').onchange = async () => {
+  try {
+    await post('availability', {status: $('availability').value});
+  } catch (e) {
+    notice(e.message);
+    void loadAvailability();
+  }
+};
+resetHooks.push(() => { $('availability').value = 'available'; });
+
+/* ---------- Alerte d'appel entrant ---------- */
+
+let callBusy = false;
+async function checkCalls() {
+  if (!connected || callBusy) return;
+  callBusy = true;
+  const generation = epoch;
+  try {
+    const {calls} = await api('calls');
+    if (generation !== epoch || !connected) return;
+    const incoming = calls.find(c => c.callee === currentUser.id && c.state === 'ringing' && Date.now() - c.updated < 120000);
+    $('callAlert').hidden = !incoming;
+    if (incoming) {
+      const caller = memberList.find(m => m.id === incoming.caller)?.username || 'Un collaborateur';
+      $('callAlertText').textContent = 'Appel ' + (incoming.kind === 'video' ? 'vidéo' : 'audio') + ' entrant · ' + caller;
+    }
+  } catch {
+    // L'alerte est un confort : une erreur passagère ne doit pas perturber la messagerie.
+  } finally {
+    callBusy = false;
+  }
+}
+setInterval(checkCalls, 5000);
+resetHooks.push(() => { $('callAlert').hidden = true; });
+
+/* ---------- Réunions ---------- */
+
+async function loadMeetings() {
+  const e = epoch;
+  if (!connected) return;
+  try {
+    const [d, m] = await Promise.all([api('meetings'), api('members')]);
+    if (e !== epoch || !connected) return;
+    $('meetingList').replaceChildren(...d.meetings.map(x => {
+      const card = el('article');
+      card.append(el('h3', x.title), el('p', x.closed_at ? 'Terminée' : 'Salle créée — média non disponible'));
+      if (!x.closed_at && x.host_id === currentUser.id) {
+        const select = el('select');
+        select.setAttribute('aria-label', 'Membre à inviter');
+        for (const peer of m.members) select.append(new Option(peer.username, peer.id));
+        const invite = button('Inviter', async () => {
+          if (e !== epoch) return;
+          try {
+            await post('meeting-invite', {id: x.id, user_id: select.value});
+            if (e === epoch) $('meetingStatus').textContent = 'Invitation enregistrée.';
+          } catch (err) {
+            if (e === epoch) $('meetingStatus').textContent = err.message;
+          }
+        });
+        invite.disabled = !select.options.length;
+        card.append(select, invite, button('Clôturer', async () => {
+          if (e !== epoch || !confirm('Clôturer cette salle ?')) return;
+          try {
+            await post('meeting-close', {id: x.id});
+            if (e === epoch) await loadMeetings();
+          } catch (err) {
+            if (e === epoch) $('meetingStatus').textContent = err.message;
+          }
+        }));
+      }
+      return card;
+    }));
+  } catch (err) {
+    if (e === epoch) $('meetingStatus').textContent = err.message;
+  }
+}
+$('meetingRefresh').onclick = loadMeetings;
+$('meetingPanel').addEventListener('toggle', () => { if ($('meetingPanel').open) void loadMeetings(); });
+$('meetingCreate').onsubmit = async ev => {
+  ev.preventDefault();
+  const e = epoch, form = ev.currentTarget;
+  try {
+    await post('meeting-create', {title: new FormData(form).get('title')});
+    if (e === epoch) { form.reset(); await loadMeetings(); }
+  } catch (err) {
+    if (e === epoch) $('meetingStatus').textContent = err.message;
+  }
+};
+resetHooks.push(() => {
+  $('meetingList').replaceChildren();
+  $('meetingCreate').reset();
+  $('meetingStatus').textContent = '';
+  $('meetingPanel').open = false;
+});
+
+/* ---------- Compte et enregistrements ---------- */
+
+function showRecordings(open) {
+  $('recordingsPanel').hidden = !open;
+  $('conversationWorkspace').hidden = open;
+  $('accountMenu').open = false;
+  if (open) $('closeRecordings').focus();
+}
+$('accountMenu').addEventListener('toggle', () => {
+  if ($('accountMenu').open && currentUser) $('accountRole').textContent = currentUser.role === 'owner' ? 'Administrateur' : 'Membre';
+});
+$('openRecordings').onclick = () => { if (connected) showRecordings(true); };
+$('closeRecordings').onclick = () => { showRecordings(false); $('accountMenu').querySelector('summary').focus(); };
+resetHooks.push(() => showRecordings(false));
+
+/* ---------- Contacts synchronisés WarLike ---------- */
+
+let sharedGeneration = 0, sharedList = [];
+function renderShared() {
+  const e = sharedGeneration, query = $('sharedSearch').value.trim().toLocaleLowerCase();
+  const guarded = fn => async () => {
+    if (e !== sharedGeneration) return;
+    try {
+      if (await fn() === false) return;
+      if (e === sharedGeneration) await loadSharedContacts();
+    } catch (err) {
+      if (e === sharedGeneration) $('sharedContactStatus').textContent = err.message;
+    }
+  };
+  $('sharedContactList').replaceChildren(...sharedList
+    .filter(c => (c.name + ' ' + c.number).toLocaleLowerCase().includes(query))
+    .sort((a, b) => Number(!!b.favorite) - Number(!!a.favorite) || a.name.localeCompare(b.name, 'fr'))
+    .map(c => {
+      const li = el('li', (c.favorite ? '★ ' : '') + c.name + ' · ' + c.number + (c.blocked ? ' (bloqué) ' : ' '));
+      li.append(
+        button('Supprimer', guarded(() => confirm('Supprimer ce contact partagé ?') ? post('contact-delete', {number: c.number}) : false)),
+        button(c.favorite ? 'Retirer des favoris' : 'Favori', guarded(() => post('contact-flags', {number: c.number, favorite: !c.favorite, blocked: !!c.blocked}))),
+        button(c.blocked ? 'Débloquer' : 'Bloquer', guarded(() => confirm((c.blocked ? 'Débloquer' : 'Bloquer') + ' ce contact ?') ? post('contact-flags', {number: c.number, favorite: !!c.favorite, blocked: !c.blocked}) : false)),
+      );
+      return li;
+    }));
+}
+async function loadSharedContacts() {
+  const e = ++sharedGeneration;
+  if (!connected) return;
+  try {
+    const d = await api('contacts');
+    if (e !== sharedGeneration || !connected) return;
+    sharedList = d.contacts;
+    renderShared();
+    $('sharedContactStatus').textContent = sharedList.length + ' contacts';
+  } catch (err) {
+    if (e === sharedGeneration) $('sharedContactStatus').textContent = err.message;
+  }
+}
+$('sharedContactRefresh').onclick = loadSharedContacts;
+$('sharedContacts').addEventListener('toggle', () => { if ($('sharedContacts').open) void loadSharedContacts(); });
+$('sharedSearch').addEventListener('input', renderShared);
+$('sharedContactForm').onsubmit = async ev => {
+  ev.preventDefault();
+  if (!connected) return;
+  const e = sharedGeneration, form = ev.currentTarget;
+  try {
+    await post('contact-save', Object.fromEntries(new FormData(form)));
+    if (e === sharedGeneration) { form.reset(); await loadSharedContacts(); }
+  } catch (err) {
+    if (e === sharedGeneration) $('sharedContactStatus').textContent = err.message;
+  }
+};
+setInterval(() => {
+  if (connected && $('sharedContacts').open && !document.hidden && !$('sharedContacts').contains(document.activeElement)) void loadSharedContacts();
+}, 15000);
+resetHooks.push(() => {
+  sharedGeneration++;
+  sharedList = [];
+  $('sharedContactList').replaceChildren();
+  $('sharedContactForm').reset();
+  $('sharedSearch').value = '';
+  $('sharedContactStatus').textContent = '';
+  $('sharedContacts').open = false;
+});
+
+/* ---------- Notifications Web Push ---------- */
+
+let pushBusy = false, pushRenew = null;
+const pushOwnerKey = 'warlike-chat-push-owner';
+function pushOwner() { try { return localStorage.getItem(pushOwnerKey); } catch { return null; } }
+function setPushOwner(id) { try { if (id) localStorage.setItem(pushOwnerKey, id); else localStorage.removeItem(pushOwnerKey); } catch {} }
+function stopPushRenew() { clearInterval(pushRenew); pushRenew = null; }
+
+async function registerChatPush(sub, e) {
+  if (!connected || e !== epoch) throw Error('Session modifiée');
+  await post('push-subscribe', {app: 'chat', subscription: sub.toJSON()});
+  if (!connected || e !== epoch) { await sub.unsubscribe(); throw Error('Session modifiée'); }
+}
+function schedulePushRenew(sub, e) {
+  stopPushRenew();
+  pushRenew = setInterval(() => {
+    if (!connected || e !== epoch) return;
+    registerChatPush(sub, e).catch(err => {
+      stopPushRenew();
+      if (e === epoch) $('pushStatus').textContent = 'Renouvellement impossible : ' + err.message;
+    });
+  }, 20 * 60 * 1000);
+}
+async function revokeChatPush(remote = false) {
+  stopPushRenew();
+  let failure;
+  if (remote) try { await post('push-revoke-session', {app: 'chat'}); } catch (err) { failure = err; }
+  if (!('serviceWorker' in navigator)) { if (failure) throw failure; return; }
+  const reg = await navigator.serviceWorker.getRegistration('/');
+  const sub = await reg?.pushManager.getSubscription();
+  if (sub) await sub.unsubscribe();
+  setPushOwner(null);
+  if (reg) for (const n of await reg.getNotifications()) n.close();
+  if (failure) throw failure;
+}
+async function restoreChatPush() {
+  if (pushBusy || !connected || !('serviceWorker' in navigator) || !('PushManager' in window)) return;
+  const e = epoch;
+  pushBusy = true;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration('/');
+    const sub = await reg?.pushManager.getSubscription();
+    if (!connected || e !== epoch) return;
+    if (!sub) { setPushOwner(null); return; }
+    if (pushOwner() !== currentUser.id || Notification.permission !== 'granted') { await revokeChatPush(); return; }
+    await registerChatPush(sub, e);
+    $('pushToggle').textContent = 'Désactiver les notifications';
+    $('pushStatus').textContent = 'Abonnement restauré. Livraison serveur à confirmer.';
+    schedulePushRenew(sub, e);
+  } catch (err) {
+    if (e === epoch) $('pushStatus').textContent = err.message;
+  } finally {
+    pushBusy = false;
+  }
+}
+$('pushToggle').onclick = async () => {
+  if (pushBusy || !connected) return;
+  pushBusy = true;
+  const e = epoch, toggle = $('pushToggle');
+  toggle.disabled = true;
+  try {
+    if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) throw Error('Web Push indisponible');
+    const old = await navigator.serviceWorker.getRegistration('/');
+    const existing = await old?.pushManager.getSubscription();
+    if (existing) {
+      await revokeChatPush(true);
+      toggle.textContent = 'Activer les notifications';
+      $('pushStatus').textContent = 'Notifications désactivées sur cet appareil.';
+      return;
+    }
+    if (await Notification.requestPermission() !== 'granted') throw Error('Permission non accordée');
+    const cfg = await api('push-config');
+    if (!cfg.available || !cfg.publicKey) throw Error('Serveur Push non configuré');
+    const reg = await navigator.serviceWorker.register('/sw.js');
+    await navigator.serviceWorker.ready;
+    if (!connected || e !== epoch) return;
+    const key = Uint8Array.from(atob(cfg.publicKey.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
+    const sub = await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: key});
+    try { await registerChatPush(sub, e); } catch (err) { await sub.unsubscribe(); throw err; }
+    setPushOwner(currentUser.id);
+    toggle.textContent = 'Désactiver les notifications';
+    $('pushStatus').textContent = 'Abonnement enregistré. Livraison serveur à confirmer.';
+    schedulePushRenew(sub, e);
+  } catch (err) {
+    if (e === epoch) $('pushStatus').textContent = err.message;
+  } finally {
+    pushBusy = false;
+    toggle.disabled = false;
+  }
+};
+resetHooks.push(() => {
+  stopPushRenew();
+  $('pushToggle').textContent = 'Activer les notifications';
+  $('pushStatus').textContent = '';
+});
+
+// La déconnexion retire d'abord l'abonnement Push de cet appareil ; le serveur révoque le sien avec la session.
+$('logout').onclick = async () => {
+  if (pushBusy) return;
+  pushBusy = true;
+  const out = $('logout');
+  out.disabled = true;
+  $('pushToggle').disabled = true;
+  try {
+    try {
+      await revokeChatPush();
+    } finally {
+      try {
+        await post('logout', {});
+        clearSession();
+        notice('Déconnecté.');
+      } catch (e) {
+        notice('Déconnexion non confirmée : ' + e.message);
+      }
+    }
+  } catch (err) {
+    notice('Désactivation Push impossible : ' + err.message);
+  } finally {
+    pushBusy = false;
+    out.disabled = false;
+    $('pushToggle').disabled = false;
+  }
+};
+
+/* ---------- Démarrage ---------- */
+
+$('loginSubmit').disabled = false;
+void session();

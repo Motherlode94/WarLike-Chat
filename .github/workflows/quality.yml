@@ -35,3 +35,4 @@ jobs:
           sleep 2
           node tests/browser-smoke.mjs
           node tests/browser-multi-account.mjs
+          node tests/browser-calls.mjs
