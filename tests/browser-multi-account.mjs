@@ -6,7 +6,7 @@ import {onRequest} from '../functions/api/[[path]].js';
 const raw=new DatabaseSync(':memory:');
 for(const name of ['0002_warlike_chat','0003_private_chat','0004_calls','0005_availability','0006_removed_index','0007_reactions'])raw.exec(readFileSync(new URL('../migrations/'+name+'.sql',import.meta.url),'utf8'));
 const db={prepare(sql){const s=raw.prepare(sql);let args=[];return {bind(...a){args=a;return this},async first(){return s.get(...args)||null},async all(){return {results:s.all(...args)}},async run(){return {meta:{changes:Number(s.run(...args).changes)}}}}}};
-const identities=['Alice','Bob','Carol'].map((name,i)=>({id:'u'+i,name,role:'member',token:String.fromCharCode(65+i).repeat(43)}));
+const identities=['Alice','Bob','Carol'].map((name,i)=>({id:'u'+i,name,role:i?'member':'owner',token:String.fromCharCode(65+i).repeat(43)}));
 const active=new Set();let blocked=false;
 const env={CHAT_DB:db,WARLIKE_SERVER:{async fetch(req){const path=new URL(req.url).pathname;const token=req.headers.get('cookie')?.split('=')[1];if(path.endsWith('/login')){const body=await req.json();const u=identities.find(x=>x.name===body.login);if(!u||body.password!=='qa-password')return Response.json({}, {status:401});active.add(u.token);return Response.json({mustChange:false},{headers:{'set-cookie':'__Host-warlike_session='+u.token+'; Path=/; Secure; HttpOnly'}});}if(path.endsWith('/logout')){active.delete(token);return Response.json({ok:true});}const u=identities.find(x=>x.token===token&&active.has(token));return Response.json({user:u?{id:u.id,name:u.name,role:u.role}:null});}},NETWORKS:{async fetch(req){if(new URL(req.url).pathname.endsWith('/chat-policy'))return Response.json({allowed:!blocked});return Response.json({contacts:[],meetings:[]});}}};
 const browser=await chromium.launch({headless:true,channel:process.env.PW_CHANNEL||undefined});
@@ -25,6 +25,13 @@ try{
  await b.locator('#members button').filter({hasText:'Alice'}).click();await b.locator('#feed').getByText('QA secret Alice',{exact:true}).waitFor();
  await b.locator('#message').fill('QA secret Bob');await b.locator('#sendForm button').click();await a.locator('#feed').getByText('QA secret Bob',{exact:true}).waitFor();
  assert.equal(await c.evaluate(async room=>(await fetch('/api/messages?room='+room)).status,room),404);
+ // Création d'un canal par la propriétaire ; les autres membres le voient apparaître, sans pouvoir en créer.
+ assert.equal(await b.locator('#channelPanel').isVisible(),false);
+ await a.locator('#channelPanel summary').click();await a.locator('#channelCreate [name=name]').fill('Projet Démo');await a.locator('#channelCreate button').click();
+ await a.locator('#roomList button[aria-current=true]').filter({hasText:'# Projet Démo'}).waitFor();
+ assert.equal(await a.locator('#room').inputValue(),'projet-demo');
+ await b.locator('#roomList button').filter({hasText:'# Projet Démo'}).waitFor({timeout:25000});
+ await a.locator('#directList button').filter({hasText:'Bob'}).click();await a.locator('#feed').getByText('QA secret Bob',{exact:true}).waitFor();
  // Mention, réaction et suppression de son propre message, vues par le correspondant.
  await a.locator('#message').fill('@Bob tu valides ?');await a.locator('#message').press('Enter');
  await b.locator('#feed article.mentions-me .mention').getByText('@Bob',{exact:true}).waitFor();

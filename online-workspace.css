@@ -58,6 +58,8 @@ button:disabled{opacity:.5;cursor:default}
 .presence.busy,.presence.in_call,.presence.meeting,.presence.dnd{background:#e2776b;border-color:#e2776b}
 .presence.away{background:#e6b85c;border-color:#e6b85c}
 #members small{font-size:12px}
+#channelPanel{margin-top:4px;border-top:0;padding-top:0}
+#channelPanel summary{color:var(--wl-text-muted,#D4DCCA);font-size:13px;padding:6px 10px}
 .exchange aside details{margin-top:14px;border-top:1px solid var(--wl-border,#596A5C);padding-top:8px}
 .exchange aside summary{cursor:pointer;padding:6px 0}
 .exchange aside details label{display:grid;gap:4px;margin:8px 0}

@@ -10,14 +10,16 @@ L'espace de travail d'équipe de WarLike, dans l'esprit de Teams : canaux, messa
 - **Réactions, mentions, suppression** : réactions par émoji (👍 ❤️ 😂 🎉 👀 ✅), mentions `@Nom` mises en évidence chez la personne citée, suppression de ses propres messages pour tout le monde.
 - **Appels** : boutons « Appel audio » et « Appel vidéo » dans l'en-tête d'un message direct ; alerte d'appel entrant affichée dans le chat ; bureau d'appels complet sur `/calls.html` (WebRTC, choix du micro et de la caméra, partage d'écran pendant un appel vidéo, historique).
 - **Modération** : le propriétaire retire un message d'un canal ; il disparaît chez les membres connectés en une quinzaine de secondes, sans rechargement.
-- **Réunions, contacts synchronisés, notifications Web Push** des messages privés.
+- **Création de canaux** par le propriétaire, depuis la colonne de gauche.
+- **Notifications** : Web Push des messages privés ; onglet en arrière-plan, une notification locale signale un nouveau message ou une mention (sans jamais afficher le texte), si les notifications sont autorisées.
+- **Réunions et contacts synchronisés.**
 - `/local.html` : prototype hors ligne, données conservées dans le navigateur uniquement.
 
 ## Limites actuelles
 
 - Actualisation par interrogation HTTP (3 s onglet visible, 15 s en arrière-plan), pas encore de WebSocket.
 - Appels à deux uniquement. Les relais TURN sont demandés à Networks (`/api/ice`) ; s'il n'en fournit pas, l'appel retombe sur un STUN public et peut échouer derrière certains pare-feu. Le partage d'écran demande un appel vidéo. Les réunions à plusieurs (SFU) et l'enregistrement restent à développer (voir `UNIFIED-COMMUNICATIONS.md`).
-- Pas encore de pièces jointes, de modification de message ni de fils de réponses ; les mentions ne déclenchent pas de notification.
+- Pas encore de pièces jointes, de modification de message ni de fils de réponses ; une mention ne notifie que si l'onglet est ouvert en arrière-plan.
 - Les non-lus sont mémorisés par navigateur, pas synchronisés entre appareils.
 
 ## Tests

@@ -129,6 +129,16 @@ export async function onRequest({request,env,waitUntil}){
    }
    return json({ok:true},201);
   }
+  if(path==='room-create'&&method==='POST'){
+   // Nouveau canal public, réservé au propriétaire. L'identifiant est dérivé du nom ; « dm- » reste réservé aux conversations privées.
+   if(user.role!=='owner')return json({error:'Réservé au propriétaire.'},403);
+   const b=await readBody(request),name=typeof b.name==='string'?b.name.trim().replace(/\s+/g,' '):'',description=typeof b.description==='string'?b.description.trim().slice(0,90):'';
+   const id=name.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,48);
+   if(name.length<2||name.length>28||!id||id==='dm'||id.startsWith('dm-'))return json({error:'Nom de canal invalide (2 à 28 caractères, lettres ou chiffres).'},400);
+   const r=await db.prepare('INSERT OR IGNORE INTO chat_rooms(id,name,description) VALUES (?,?,?)').bind(id,name,description).run();
+   if(!r.meta.changes)return json({error:'Ce canal existe déjà.'},409);
+   return json({room:id},201);
+  }
   if(path==='retract'&&method==='POST'){
    // Chacun peut retirer ses propres messages, y compris en conversation privée.
    const b=await readBody(request);if(typeof b.id!=='string'||!/^[a-zA-Z0-9-]{1,64}$/.test(b.id))return json({error:'Message invalide.'},400);

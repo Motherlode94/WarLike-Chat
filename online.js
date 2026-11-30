@@ -56,6 +56,7 @@ async function session() {
     $('accountMenu').hidden = !connected;
     if (!user) { notice('Connecte-toi avec ton compte WarLike.'); return; }
     $('who').textContent = user.username;
+    $('channelPanel').hidden = user.role !== 'owner';
     notice('Compte authentifié. Chargement des salons…');
     try {
       await loadRooms();
@@ -163,6 +164,11 @@ async function loadRooms(selected = $('room').value) {
   const generation = epoch;
   const data = await api('rooms');
   if (generation !== epoch || !connected) return;
+  // Onglet en arrière-plan : signaler une conversation (autre que celle ouverte) qui vient de recevoir un message.
+  if (readMap && document.hidden) {
+    const fresh = data.rooms.find(r => r.id !== selected && isUnread(r) && r.last_at > (rooms.find(x => x.id === r.id)?.last_at || 0));
+    if (fresh) notifyHidden('Nouveau message dans ' + roomLabel(fresh));
+  }
   rooms = data.rooms;
   if (!readMap) {
     // Première visite sur ce navigateur : tout l'existant est considéré comme lu.
@@ -340,7 +346,7 @@ async function refresh(reset = false) {
     const data = await api('messages?room=' + encodeURIComponent(room) + '&after=' + cursor + '&afterId=' + encodeURIComponent(cursorId) + (checkRemoved ? '&since=' + removalCheck : ''));
     if (generation !== epoch || !connected || room !== $('room').value) return;
     const feed = $('feed'), stick = opening || stickNext || nearBottom();
-    let added = 0, fromOthers = 0;
+    let added = 0, fromOthers = 0, mentioned = false;
     for (const m of data.messages) {
       if (rows.has(m.id)) continue;
       const row = messageRow(m, room);
@@ -351,7 +357,9 @@ async function refresh(reset = false) {
       oldest ??= m;
       added++;
       if (m.user_id !== currentUser?.id) fromOthers = m.created_at;
+      if (row.classList.contains('mentions-me')) mentioned = true;
     }
+    if (fromOthers && !opening) notifyHidden((mentioned ? 'Vous avez été mentionné dans ' : 'Nouveau message dans ') + roomLabel(currentRoom()));
     if (opening) {
       $('loadOlder').hidden = !data.more;
       removalCheck = data.now || Date.now();
@@ -447,6 +455,43 @@ resetHooks.push(() => {
   $('message').value = '';
   renderRooms();
 });
+
+/* ---------- Création de canal (propriétaire) ---------- */
+
+$('channelCreate').onsubmit = async ev => {
+  ev.preventDefault();
+  const e = epoch, form = ev.currentTarget, f = new FormData(form);
+  try {
+    const {room} = await post('room-create', {name: f.get('name'), description: f.get('description')});
+    if (e !== epoch) return;
+    form.reset();
+    $('channelStatus').textContent = '';
+    $('channelPanel').open = false;
+    await loadRooms(room);
+    clearSearch();
+    if (loading) pendingReset = true; else await refresh(true);
+  } catch (err) {
+    if (e === epoch) $('channelStatus').textContent = err.message;
+  }
+};
+resetHooks.push(() => {
+  $('channelCreate').reset();
+  $('channelStatus').textContent = '';
+  $('channelPanel').open = false;
+  $('channelPanel').hidden = true;
+});
+
+/* ---------- Notifications locales (onglet en arrière-plan) ---------- */
+
+// Affichées seulement si l'utilisateur a déjà autorisé les notifications ; jamais le texte du message.
+function notifyHidden(body) {
+  if (!document.hidden || !('Notification' in window) || Notification.permission !== 'granted') return;
+  const options = {body, tag: 'warlike-chat-message'};
+  Promise.resolve(navigator.serviceWorker?.getRegistration('/'))
+    .then(reg => reg ? reg.showNotification('WarLike Chat', options) : new Notification('WarLike Chat', options))
+    .catch(() => {});
+}
+const roomLabel = r => r ? (isDirect(r.id) ? r.name : '# ' + r.name) : 'une conversation';
 
 /* ---------- Recherche ---------- */
 

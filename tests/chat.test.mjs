@@ -113,3 +113,20 @@ test('reactions toggle, stay inside readable rooms and follow the private policy
   assert.equal((await t.call('react',t.post({id:'priv',emoji:'❤️'},b))).status,404);
  }finally{t.raw.close();}
 });
+
+test('only the owner creates channels, with safe unique identifiers',async()=>{
+ const t=setup();
+ try{
+  const cookie='__Host-warlike_chat='+t.token;
+  assert.equal((await t.call('room-create',t.post({name:'Projet Démo'},cookie))).status,403);
+  t.role('owner');
+  const created=await t.call('room-create',t.post({name:'  Projet   Démo ',description:'Préparation de la démo'},cookie));
+  assert.equal(created.status,201);assert.deepEqual(await created.json(),{room:'projet-demo'});
+  assert.equal((await t.call('room-create',t.post({name:'projet demo'},cookie))).status,409);
+  for(const name of ['x','DM secret','dm','!!!','a'.repeat(29),42])assert.equal((await t.call('room-create',t.post({name},cookie))).status,400,String(name));
+  t.role('member');
+  const {rooms}=await(await t.call('rooms',{headers:{cookie:'__Host-warlike_chat='+'B'.repeat(43)}})).json();
+  assert.deepEqual(rooms.find(r=>r.id==='projet-demo'),{id:'projet-demo',name:'Projet Démo',description:'Préparation de la démo',peer:null,last_at:null});
+  assert.equal((await t.call('messages',t.post({room:'projet-demo',text:'Bienvenue'},cookie))).status,201);
+ }finally{t.raw.close();}
+});
