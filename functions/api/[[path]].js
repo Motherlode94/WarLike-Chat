@@ -109,7 +109,9 @@ export async function onRequest({request,env,waitUntil}){
    }
    // Messages retirés par la modération depuis le dernier passage du client : il les efface sans recharger la page.
    const removed=since?(await db.prepare('SELECT id FROM chat_messages WHERE room_id=? AND deleted_at>? LIMIT 200').bind(room,since).all()).results.map(x=>x.id):[];
-   return json({messages,more,removed,now});
+   // Qui est en train d'écrire ici (hors soi-même). Sans la table (migration 0008 non appliquée), la liste reste vide.
+   let typing=[];try{typing=(await db.prepare('SELECT username FROM chat_typing WHERE room_id=? AND at>? AND user_id<>? ORDER BY at LIMIT 5').bind(room,now-6000,user.id).all()).results.map(x=>x.username);}catch{}
+   return json({messages,more,removed,now,typing});
   }
   if(path==='messages'&&method==='POST'){
    const b=await readBody(request),room=String(b.room||''),message=String(b.text||'').trim();if(!/^[a-z0-9-]{1,48}$/.test(room)||!message||message.length>2000)return json({error:'Message invalide (maximum 2 000 caractères).'},400);
@@ -123,11 +125,23 @@ export async function onRequest({request,env,waitUntil}){
    }
    const now=Date.now(),id=crypto.randomUUID();const result=await db.prepare('INSERT INTO chat_messages(id,room_id,user_id,username,text,created_at) SELECT ?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM chat_messages WHERE user_id=? AND created_at>?)').bind(id,room,user.id,String(user.username).slice(0,80),message,now,user.id,now-1000).run();
    if(!result.meta.changes)return json({error:'Un message par seconde maximum.'},429);
+   try{await db.prepare('DELETE FROM chat_typing WHERE room_id=? AND user_id=?').bind(room,user.id).run();}catch{}
    if(pushPeer&&env.CHAT_PUSH_DELIVERY&&typeof waitUntil==='function'){
     const task=Promise.resolve().then(()=>env.CHAT_PUSH_DELIVERY.notifyPrivateMessage(user.id,pushPeer)).catch(()=>false);
     try{waitUntil(task);}catch{}
    }
    return json({ok:true},201);
+  }
+  if(path==='typing'&&method==='POST'){
+   // Signale une saisie en cours. Au plus une écriture toutes les deux secondes par membre et par conversation.
+   const b=await readBody(request),room=String(b.room||'');if(!/^[a-z0-9-]{1,48}$/.test(room))return json({error:'Salon invalide.'},400);
+   if(!await canRead(room))return json({error:'Salon introuvable.'},404);
+   if(room.startsWith('dm-')){
+    const direct=await db.prepare('SELECT member_a,member_b FROM chat_direct WHERE room_id=?').bind(room).first();
+    if(!direct||!await chatAllowed(direct.member_a===user.id?direct.member_b:direct.member_a))return json({error:'Échange privé non autorisé.'},403);
+   }
+   await db.prepare('INSERT INTO chat_typing(room_id,user_id,username,at) VALUES (?,?,?,?) ON CONFLICT(room_id,user_id) DO UPDATE SET username=excluded.username,at=excluded.at WHERE excluded.at-chat_typing.at>=2000').bind(room,user.id,String(user.username).slice(0,80),Date.now()).run();
+   return json({ok:true});
   }
   if(path==='room-create'&&method==='POST'){
    // Nouveau canal public, réservé au propriétaire. L'identifiant est dérivé du nom ; « dm- » reste réservé aux conversations privées.

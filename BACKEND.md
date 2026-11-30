@@ -17,6 +17,8 @@ Fonction Cloudflare Pages unique : `functions/api/[[path]].js`.
 
 `0006_removed_index.sql` ajoute un index partiel pour la synchronisation des messages retirés. L'application fonctionne sans lui, mais chaque vérification parcourt alors tous les messages du salon : à appliquer avant ou juste après le déploiement.
 
+`0008_typing.sql` crée la table de l'indicateur de saisie ; sans elle, l'indicateur reste simplement vide.
+
 `0007_reactions.sql` crée la table des réactions. Tant qu'elle n'est pas appliquée, l'interface masque d'elle-même les réactions ; le reste fonctionne.
 
 ## Routes principales
@@ -33,6 +35,7 @@ Fonction Cloudflare Pages unique : `functions/api/[[path]].js`.
 | `GET` / `POST /api/calls`, `GET /api/call-history` | Signalisation WebRTC à deux et historique |
 | `POST /api/moderate` | Retrait d'un message de canal par le propriétaire |
 | `POST /api/room-create` | Nouveau canal public (propriétaire) : `name` 2 à 28 caractères, `description` facultative ; identifiant dérivé du nom, préfixe `dm-` refusé |
+| `POST /api/typing` | Signale une saisie en cours dans `room` ; `GET /api/messages` renvoie alors `typing` (noms des autres membres qui écrivent depuis moins de 6 s) |
 | `POST /api/retract` | Suppression de son propre message (canal ou conversation privée) |
 | `GET /api/reactions?room=&after=` | Réactions agrégées des messages affichés : `{message_id, emoji, count, mine}` |
 | `POST /api/react` | Ajoute ou retire sa réaction (`id`, `emoji` parmi la liste autorisée) ; politique Networks en conversation privée |
