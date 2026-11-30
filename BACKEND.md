@@ -32,6 +32,7 @@ Fonction Cloudflare Pages unique : `functions/api/[[path]].js`.
 | `GET` / `POST /api/availability` | Statut choisi |
 | `GET` / `POST /api/calls`, `GET /api/call-history` | Signalisation WebRTC à deux et historique |
 | `POST /api/moderate` | Retrait d'un message de canal par le propriétaire |
+| `POST /api/room-create` | Nouveau canal public (propriétaire) : `name` 2 à 28 caractères, `description` facultative ; identifiant dérivé du nom, préfixe `dm-` refusé |
 | `POST /api/retract` | Suppression de son propre message (canal ou conversation privée) |
 | `GET /api/reactions?room=&after=` | Réactions agrégées des messages affichés : `{message_id, emoji, count, mine}` |
 | `POST /api/react` | Ajoute ou retire sa réaction (`id`, `emoji` parmi la liste autorisée) ; politique Networks en conversation privée |

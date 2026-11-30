@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="/design-system/warlike-foundation.css?v=1.1">
 <link rel="stylesheet" href="/design-system/warlike-shell.css?v=1.1">
 <link rel="stylesheet" href="./warlike-update-status.css">
-<link rel="stylesheet" href="/online-workspace.css?v=3">
+<link rel="stylesheet" href="/online-workspace.css?v=4">
 </head>
 <body>
 <details class="warlike-update-notice"><summary>Mises à jour en cours</summary><p>WarLike évolue : améliorations et nouvelles fonctionnalités. Vous pouvez continuer à utiliser cette application normalement.</p></details>
@@ -73,6 +73,15 @@
       <select id="room" aria-label="Conversation" hidden></select>
       <h3>Canaux</h3>
       <nav id="roomList" aria-label="Canaux"></nav>
+      <details id="channelPanel" hidden>
+        <summary>+ Nouveau canal</summary>
+        <form id="channelCreate">
+          <label>Nom<input name="name" minlength="2" maxlength="28" required></label>
+          <label>Description<input name="description" maxlength="90"></label>
+          <button>Créer le canal</button>
+        </form>
+        <p id="channelStatus" role="status"></p>
+      </details>
       <h3>Messages directs</h3>
       <nav id="directList" aria-label="Messages directs"></nav>
       <h3>Membres</h3>
@@ -121,6 +130,6 @@
   </div>
 </section>
 </main>
-<script type="module" src="/online.js?v=9"></script>
+<script type="module" src="/online.js?v=10"></script>
 </body>
 </html>
