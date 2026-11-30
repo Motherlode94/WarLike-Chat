@@ -1,4 +1,5 @@
 const json=(data,status=200,headers={})=>Response.json(data,{status,headers:{'cache-control':'no-store','x-content-type-options':'nosniff',...headers}});
+const MEETING_MAX=4;
 const REACTIONS=['👍','❤️','😂','🎉','👀','✅'];
 const COOKIE='__Host-warlike_chat',TOKEN=/^[A-Za-z0-9_-]{43}$/,SERVER='https://warlike-server.pages.dev';
 const readCookie=req=>{const parts=(req.headers.get('cookie')||'').split(';').map(x=>x.trim()).filter(x=>x.startsWith(COOKIE+'='));if(parts.length!==1)return null;const token=parts[0].slice(COOKIE.length+1);return TOKEN.test(token)?token:null};
@@ -131,6 +132,47 @@ export async function onRequest({request,env,waitUntil}){
     try{waitUntil(task);}catch{}
    }
    return json({ok:true},201);
+  }
+  if(['meeting-join','meeting-poll','meeting-signal','meeting-leave'].includes(path)&&method==='POST'){
+   // Réunions à plusieurs en maillage WebRTC : chaque participant est relié directement aux autres (MEETING_MAX au plus).
+   // Le serveur ne transporte aucun média : il tient la présence et relaie les offres et réponses SDP.
+   const b=await readBody(request,65536),meeting=typeof b.id==='string'&&/^[a-zA-Z0-9-]{1,64}$/.test(b.id)?b.id:null,now=Date.now();
+   if(!meeting)return json({error:'Réunion invalide.'},400);
+   if(path==='meeting-leave'){
+    await db.prepare('DELETE FROM chat_meeting_peers WHERE meeting_id=? AND user_id=?').bind(meeting,user.id).run();
+    await db.prepare('DELETE FROM chat_meeting_signals WHERE meeting_id=? AND (sender=? OR recipient=?)').bind(meeting,user.id,user.id).run();
+    return json({ok:true});
+   }
+   if(path==='meeting-join'){
+    // Seules les réunions ouvertes que Networks me connaît (hôte ou invité) sont accessibles.
+    if(!env.NETWORKS)return json({error:'Networks non configuré.'},503);
+    const origin='https://warlike-networks.pages.dev';
+    const r=await env.NETWORKS.fetch(new Request(origin+'/api/meetings',{headers:{origin,cookie:'__Host-warlike_networks='+readCookie(request)},redirect:'manual'}));
+    if(!r.ok)return json({error:'Réunions indisponibles.'},503);
+    const list=(await r.json()).meetings,found=Array.isArray(list)?list.find(m=>m&&m.id===meeting):null;
+    if(!found||found.closed_at)return json({error:'Réunion introuvable ou terminée.'},404);
+    await db.prepare('DELETE FROM chat_meeting_peers WHERE seen_at<?').bind(now-3600000).run();
+    await db.prepare('DELETE FROM chat_meeting_signals WHERE created_at<?').bind(now-120000).run();
+    const joined=await db.prepare('INSERT INTO chat_meeting_peers(meeting_id,user_id,username,seen_at) SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM chat_meeting_peers WHERE meeting_id=? AND user_id=?) OR (SELECT COUNT(*) FROM chat_meeting_peers WHERE meeting_id=? AND seen_at>?)<? ON CONFLICT(meeting_id,user_id) DO UPDATE SET username=excluded.username,seen_at=excluded.seen_at').bind(meeting,user.id,String(user.username).slice(0,80),now,meeting,user.id,meeting,now-15000,MEETING_MAX).run();
+    if(!joined.meta.changes)return json({error:'Réunion complète ('+MEETING_MAX+' participants au plus).'},409);
+    return json({ok:true,title:String(found.title||'Réunion').slice(0,120),host:found.host_id===user.id,max:MEETING_MAX});
+   }
+   const present=await db.prepare('SELECT seen_at FROM chat_meeting_peers WHERE meeting_id=? AND user_id=? AND seen_at>?').bind(meeting,user.id,now-30000).first();
+   if(!present)return json({error:'Rejoins d’abord la réunion.'},403);
+   if(path==='meeting-signal'){
+    // hello : « je viens d'arriver, reprends la connexion avec moi » ; offer / answer : description SDP complète.
+    const hello=b.kind==='hello';
+    if(typeof b.to!=='string'||b.to===user.id||!['hello','offer','answer'].includes(b.kind)||(!hello&&(typeof b.sdp!=='string'||!b.sdp||b.sdp.length>48000)))return json({error:'Signal invalide.'},400);
+    if(!await db.prepare('SELECT 1 AS here FROM chat_meeting_peers WHERE meeting_id=? AND user_id=? AND seen_at>?').bind(meeting,b.to,now-30000).first())return json({error:'Participant absent.'},404);
+    await db.prepare('DELETE FROM chat_meeting_signals WHERE meeting_id=? AND sender=? AND recipient=? AND kind=?').bind(meeting,user.id,b.to,b.kind).run();
+    await db.prepare('INSERT INTO chat_meeting_signals(meeting_id,sender,recipient,kind,sdp,created_at) VALUES (?,?,?,?,?,?)').bind(meeting,user.id,b.to,b.kind,hello?'':b.sdp,now).run();
+    return json({ok:true},201);
+   }
+   if(now-present.seen_at>=4000)await db.prepare('UPDATE chat_meeting_peers SET seen_at=? WHERE meeting_id=? AND user_id=?').bind(now,meeting,user.id).run();
+   const peers=(await db.prepare('SELECT user_id AS id,username FROM chat_meeting_peers WHERE meeting_id=? AND user_id<>? AND seen_at>? ORDER BY user_id').bind(meeting,user.id,now-15000).all()).results;
+   const signals=(await db.prepare('SELECT id,sender,kind,sdp FROM chat_meeting_signals WHERE meeting_id=? AND recipient=? AND created_at>? ORDER BY id LIMIT 20').bind(meeting,user.id,now-60000).all()).results;
+   if(signals.length)await db.prepare('DELETE FROM chat_meeting_signals WHERE meeting_id=? AND recipient=? AND id<=?').bind(meeting,user.id,signals.at(-1).id).run();
+   return json({me:user.id,peers,signals:signals.map(x=>({from:x.sender,kind:x.kind,sdp:x.sdp}))});
   }
   if(path==='typing'&&method==='POST'){
    // Signale une saisie en cours. Au plus une écriture toutes les deux secondes par membre et par conversation.
