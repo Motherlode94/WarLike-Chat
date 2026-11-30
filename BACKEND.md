@@ -17,6 +17,8 @@ Fonction Cloudflare Pages unique : `functions/api/[[path]].js`.
 
 `0006_removed_index.sql` ajoute un index partiel pour la synchronisation des messages retirés. L'application fonctionne sans lui, mais chaque vérification parcourt alors tous les messages du salon : à appliquer avant ou juste après le déploiement.
 
+`0009_meetings.sql` crée les tables des réunions à plusieurs (présence et signaux) ; sans elle, rejoindre une réunion renvoie une erreur et le reste fonctionne.
+
 `0008_typing.sql` crée la table de l'indicateur de saisie ; sans elle, l'indicateur reste simplement vide.
 
 `0007_reactions.sql` crée la table des réactions. Tant qu'elle n'est pas appliquée, l'interface masque d'elle-même les réactions ; le reste fonctionne.
@@ -35,6 +37,10 @@ Fonction Cloudflare Pages unique : `functions/api/[[path]].js`.
 | `GET` / `POST /api/calls`, `GET /api/call-history` | Signalisation WebRTC à deux et historique |
 | `POST /api/moderate` | Retrait d'un message de canal par le propriétaire |
 | `POST /api/room-create` | Nouveau canal public (propriétaire) : `name` 2 à 28 caractères, `description` facultative ; identifiant dérivé du nom, préfixe `dm-` refusé |
+| `POST /api/meeting-join` | Entre dans une réunion ouverte que Networks me connaît (hôte ou invité), quatre participants au plus |
+| `POST /api/meeting-poll` | Présence : renvoie les autres participants et les signaux qui m'attendent (remis une seule fois) |
+| `POST /api/meeting-signal` | Relaie `hello`, `offer` ou `answer` (SDP complet) à un participant présent |
+| `POST /api/meeting-leave` | Quitte la réunion et retire ses signaux en attente |
 | `POST /api/typing` | Signale une saisie en cours dans `room` ; `GET /api/messages` renvoie alors `typing` (noms des autres membres qui écrivent depuis moins de 6 s) |
 | `POST /api/retract` | Suppression de son propre message (canal ou conversation privée) |
 | `GET /api/reactions?room=&after=` | Réactions agrégées des messages affichés : `{message_id, emoji, count, mine}` |

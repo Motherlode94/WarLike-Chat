@@ -636,7 +636,12 @@ async function loadMeetings() {
     if (e !== epoch || !connected) return;
     $('meetingList').replaceChildren(...d.meetings.map(x => {
       const card = el('article');
-      card.append(el('h3', x.title), el('p', x.closed_at ? 'Terminée' : 'Salle créée — média non disponible'));
+      card.append(el('h3', x.title), el('p', x.closed_at ? 'Terminée' : 'Salle ouverte — audio et vidéo, quatre participants au plus'));
+      if (!x.closed_at) {
+        const join = el('a', 'Rejoindre', 'call-link');
+        join.href = '/meeting.html?id=' + encodeURIComponent(x.id);
+        card.append(join);
+      }
       if (!x.closed_at && x.host_id === currentUser.id) {
         const select = el('select');
         select.setAttribute('aria-label', 'Membre à inviter');

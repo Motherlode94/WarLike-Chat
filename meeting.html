@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="fr" data-warlike-app="warlike-chat">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#17211B">
+<title>Réunion — WarLike Chat</title>
+<link rel="stylesheet" href="/design-system/warlike-foundation.css?v=1.1">
+<link rel="stylesheet" href="/design-system/warlike-shell.css?v=1.1">
+<link rel="stylesheet" href="/meeting.css?v=1">
+</head>
+<body>
+<header class="app-bar">
+  <h1>WarLike Chat</h1>
+  <nav aria-label="Espaces">
+    <a href="/">Conversations</a>
+    <a href="/calls.html">Appels et visio</a>
+    <a href="/local.html">Mode local</a>
+  </nav>
+  <span id="account">Vérification de session…</span>
+</header>
+
+<p id="signedOut" class="panel" hidden>Connecte-toi d’abord dans <a href="/">WarLike Chat</a> pour rejoindre une réunion.</p>
+
+<main id="room" hidden>
+  <div class="heading">
+    <div>
+      <h2 id="meetingTitle">Réunion</h2>
+      <p id="meetingState" role="status">Prêt à rejoindre.</p>
+    </div>
+    <button id="join" class="primary">Rejoindre la réunion</button>
+  </div>
+  <p class="hint" id="lobbyHint">Ta caméra et ton micro seront demandés au moment de rejoindre. Les participants sont reliés directement entre eux, quatre au plus.</p>
+
+  <!-- Une vignette par participant ; la sienne en premier. -->
+  <div id="tiles" hidden></div>
+
+  <div class="controls" id="controls" hidden>
+    <button id="muteMic">Couper le micro</button>
+    <button id="toggleCamera">Couper la caméra</button>
+    <button id="shareScreen">Partager l’écran</button>
+    <output id="headcount"></output>
+    <button id="leave" class="danger">Quitter</button>
+  </div>
+</main>
+<script type="module" src="/meeting.js?v=1"></script>
+</body>
+</html>
