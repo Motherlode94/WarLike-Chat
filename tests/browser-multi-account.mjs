@@ -66,12 +66,22 @@ try{
  await a.locator('#loadOlder').click();await a.locator('#feed').getByText('Ancien message 1',{exact:true}).waitFor();
  assert.equal(await a.locator('#feed article').count(),130);assert.equal(await a.locator('#loadOlder').isVisible(),false);
  assert.equal(await a.locator('#feed article p').first().innerText(),'Ancien message 1');
+ assert.equal(await a.locator('#feed .day').count(),1,'one separator for a single day of history');
+ assert.match(await a.locator('#feed .day').innerText(),/1970/);
+ assert.equal(await a.evaluate(()=>document.querySelector('#feed').firstElementChild.className),'day');
  await a.evaluate(()=>{document.querySelector('#feed').scrollTop=0;});
  await c.locator('#roomList button').filter({hasText:'gaming'}).click();
  await c.locator('#message').fill('QA ligne 1');await c.locator('#message').press('Shift+Enter');await c.locator('#message').pressSequentially('QA ligne 2');await c.locator('#sendForm button').click();
  await a.locator('#feed article').nth(130).waitFor({state:'attached'});
  assert.equal(await a.locator('#feed article p').last().innerText(),'QA ligne 1\nQA ligne 2');
  assert.equal(await a.evaluate(()=>document.querySelector('#feed').scrollTop),0,'reading position is kept when new messages arrive');
+ assert.deepEqual((await a.locator('#feed .day').allInnerTexts()).map(t=>t.toLowerCase()).slice(-1),['aujourd’hui']);
+ assert.equal(await a.locator('#feed .day').count(),2);
+ // Filtre des membres.
+ await a.locator('#memberFilter').fill('car');
+ assert.deepEqual(await a.locator('#members button:visible .label').allInnerTexts(),['Carol']);
+ await a.locator('#memberFilter').fill('');
+ assert.equal(await a.locator('#members button:visible').count(),2);
  // Modération : un message retiré disparaît chez les membres connectés sans rechargement.
  await c.locator('#feed article').nth(100).waitFor({state:'attached'});
  raw.prepare("UPDATE chat_messages SET deleted_at=?,deleted_by='owner' WHERE id='old130'").run(Date.now()+1000);
