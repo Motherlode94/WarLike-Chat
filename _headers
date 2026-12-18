@@ -1,0 +1,6 @@
+# Chat : tout vient de ce site, et l'application ne parle qu'à sa propre API. Les médias viennent du micro, de la caméra et des fichiers de l'utilisateur.
+# worker-src : le service worker des notifications. 'unsafe-inline' ne concerne que les styles.
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
