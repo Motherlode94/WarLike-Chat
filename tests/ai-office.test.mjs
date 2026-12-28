@@ -3,19 +3,22 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {onRequest} from '../functions/api/[[path]].js';
+import {onRequest as discovery} from '../functions/[[path]].js';
+import {ISSUER,RESOURCE,SCOPE,RESOURCE_METADATA} from '../lib/ai-office-oauth.js';
 
 const origin='https://chat.example',cookie=t=>'__Host-warlike_chat='+t.repeat(43);
 function setup(migrate=true){
  const raw=new DatabaseSync(':memory:');
- for(const file of ['0002_warlike_chat.sql','0003_private_chat.sql',...(migrate?['0011_ai_office.sql']:[])])raw.exec(readFileSync(new URL('../migrations/'+file,import.meta.url),'utf8'));
- const db={prepare(sql){const stmt=raw.prepare(sql);let params=[];return{bind(...x){params=x;return this;},async first(){return stmt.get(...params)||null;},async all(){return {results:stmt.all(...params)};},async run(){return {meta:{changes:Number(stmt.run(...params).changes)}};}}}};
+ for(const file of ['0002_warlike_chat.sql','0003_private_chat.sql',...(migrate?['0011_ai_office.sql','0012_ai_office_oauth.sql']:[])])raw.exec(readFileSync(new URL('../migrations/'+file,import.meta.url),'utf8'));
+ const db={prepare(sql){const stmt=raw.prepare(sql);let params=[];return{bind(...x){params=x;return this;},async first(){return stmt.get(...params)||null;},async all(){return {results:stmt.all(...params)};},execute(){return {meta:{changes:Number(stmt.run(...params).changes)}};},async run(){return this.execute();}}},async batch(stmts){raw.exec('BEGIN');try{const results=stmts.map(stmt=>stmt.execute());raw.exec('COMMIT');return results;}catch(e){raw.exec('ROLLBACK');throw e;}}};
  const service={async fetch(req){const value=req.headers.get('cookie')||'';const token=value.slice(-43);const who={'A':{id:'owner-1',name:'QA Owner',role:'owner'},'B':{id:'member-1',name:'QA Member',role:'member'},'C':{id:'owner-2',name:'QA Other',role:'owner'}}[token[0]];return Response.json({user:who||null});}};
  const env={CHAT_DB:db,WARLIKE_SERVER:service};
  const call=(path,{method='GET',session,token,body,foreignOrigin,extraHeaders={},protocol='https'}={})=>onRequest({env,request:new Request(origin.replace('https',protocol)+'/api/'+path,{method,headers:{...(session?{cookie:cookie(session)}:{}),...(token?{authorization:'Bearer '+token}:{}),...(method==='POST'?{'content-type':'application/json',...(!token?{origin}: {})}:{}),...(foreignOrigin?{origin:foreignOrigin}:{}),...extraHeaders},body:body===undefined?undefined:JSON.stringify(body)})});
  const owner=(path,body,session='A')=>call(path,{session,...(body===undefined?{}:{method:'POST',body})});
  const agent=(token,path='office-agent',body)=>call(path,{token,...(body===undefined?{}:{method:'POST',body})});
  const mint=async(actor,session='A')=>{const r=await owner('office-credentials',{actor,action:'create'},session);assert.equal(r.status,201);return (await r.json()).token;};
- return {raw,call,owner,agent,mint};
+ const direct=(path,options={},base=ISSUER)=>onRequest({env,request:new Request(base+'/api/'+path,options)});
+ return {raw,call,owner,agent,mint,direct};
 }
 test('owner-only office, public chat remains separate, missing migration fails closed',async()=>{
  const x=setup();try{
@@ -97,7 +100,7 @@ test('office DOM contract and first-party assets',()=>{
  const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(x=>x[1]);
  assert.equal(new Set(ids).size,ids.length);
  for(const [,id] of js.matchAll(/\$\('([^']+)'\)/g))assert.ok(ids.includes(id),'missing control '+id);
- assert.ok(html.includes('src="/office.js?v=2"'));
+ assert.ok(html.includes('src="/office.js?v=3"'));
  assert.ok(html.includes('href="/office.css?v=2"'));
  assert.ok(readFileSync(new URL('../index.html',import.meta.url),'utf8').includes('href="/office.html"'));
 });
@@ -146,4 +149,121 @@ test('MCP refuses every unauthorized or browser-origin request, honors revocatio
   const b=await x.mint('best');x.raw.prepare('UPDATE office_keys SET expires_at=0 WHERE actor=?').run('best');
   assert.equal((await x.agent(b,'office-mcp',body)).status,401);
  }finally{x.raw.close();}
+});
+
+const chatgptRedirect='https://chatgpt.com/connector_platform_oauth_redirect',claudeRedirect='https://claude.ai/api/mcp/auth_callback';
+const pkce=async v=>Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v))).toString('base64url');
+function oauthTest(x){
+ const reg=(redirect=chatgptRedirect,extra={},headers={})=>x.direct('office-oauth-register',{method:'POST',headers:{'content-type':'application/json',...headers},body:JSON.stringify({redirect_uris:[redirect],token_endpoint_auth_method:'none',...extra})});
+ const owner=(path,body,session='A',headers={})=>x.direct(path,{method:'POST',headers:{'content-type':'application/json',origin:ISSUER,...(session?{cookie:cookie(session)}:{}),...headers},body:JSON.stringify(body)});
+ const exchange=(params,headers={})=>x.direct('office-oauth-token',{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded',...headers},body:new URLSearchParams(params)});
+ const rpc=(token,method,params={})=>x.direct('office-mcp',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+token},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});
+ const tool=async(token,name,args={})=>{const r=await rpc(token,'tools/call',{name,arguments:args});assert.equal(r.status,200);return await r.json();};
+ const get=async(...args)=>JSON.parse((await tool(...args)).result.content[0].text);
+ const build=async(redirect=chatgptRedirect)=>{
+   const response=await reg(redirect);assert.equal(response.status,201);const client=(await response.json()).client_id;
+   const verifier='q'.repeat(43),query=new URLSearchParams({client_id:client,redirect_uri:redirect,response_type:'code',resource:RESOURCE,scope:SCOPE,code_challenge:await pkce(verifier),code_challenge_method:'S256',state:'qa-state'});
+   return {client,query,verifier,redirect};
+ };
+ const approve=async(p,session='A')=>{
+   const r=await owner('office-oauth-consent',{query:p.query.toString(),approve:true},session);assert.equal(r.status,200);
+   const callback=new URL((await r.json()).redirect);assert.equal(callback.searchParams.get('iss'),ISSUER);assert.equal(callback.searchParams.get('state'),'qa-state');assert.equal(callback.origin+callback.pathname,p.redirect);
+   return {grant_type:'authorization_code',client_id:p.client,redirect_uri:p.redirect,resource:RESOURCE,code:callback.searchParams.get('code'),code_verifier:p.verifier};
+ };
+ const connect=async(p,session='A')=>{const r=await exchange(await approve(p,session));assert.equal(r.status,200);return await r.json();};
+ return {reg,owner,exchange,rpc,tool,get,build,approve,connect};
+}
+test('OAuth discovery and challenge use the exact production resource, no preview authorization',async()=>{
+ const x=setup();try{
+  const a=await discovery({request:new Request(RESOURCE_METADATA)});assert.equal(a.status,200);assert.deepEqual((await a.json()).authorization_servers,[ISSUER]);
+  const m=await discovery({request:new Request(ISSUER+'/.well-known/oauth-authorization-server')});const data=await m.json();assert.equal(data.issuer,ISSUER);assert.deepEqual(data.code_challenge_methods_supported,['S256']);assert.equal(data.authorization_response_iss_parameter_supported,true);assert.equal(data.registration_endpoint,ISSUER+'/api/office-oauth-register');
+  assert.equal((await discovery({request:new Request('https://preview.example/.well-known/oauth-authorization-server')})).status,404);
+  const r=await x.direct('office-mcp');assert.equal(r.status,401);assert.match(r.headers.get('www-authenticate'),/resource_metadata=/);assert.ok(r.headers.get('www-authenticate').includes(RESOURCE_METADATA));
+  assert.equal((await x.direct('office-oauth-register',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({redirect_uris:[chatgptRedirect]})},'https://preview.example')).status,403);
+ }finally{x.raw.close();}
+});
+test('OAuth registration, owner consent and PKCE reject invalid identity, redirects, resource, source and replay',async()=>{
+ const x=setup(),o=oauthTest(x);try{
+  for(const bad of ['https://evil.example/callback','https://chatgpt.com.evil.example/connector_platform_oauth_redirect',chatgptRedirect+'?next=evil','http://chatgpt.com/connector_platform_oauth_redirect','https://claude.ai/api/mcp/auth_callback#evil','https://chatgpt.com/other'])assert.equal((await o.reg(bad)).status,400);
+  assert.equal((await o.reg(chatgptRedirect,{token_endpoint_auth_method:'client_secret_basic'})).status,400);
+  assert.equal((await o.reg(chatgptRedirect,{}, {origin:ISSUER})).status,403);
+  const p=await o.build();
+  const preview=await o.owner('office-oauth-preview',{query:p.query.toString()});assert.equal((await preview.json()).actor,'best');
+  for(const [session,status] of [['B',403],[null,401]])assert.equal((await o.owner('office-oauth-consent',{query:p.query.toString(),approve:true},session)).status,status);
+  assert.equal((await o.owner('office-oauth-consent',{query:p.query.toString(),approve:true},'A',{origin:'https://evil.example'})).status,403);
+  for(const [k,v] of [['redirect_uri',claudeRedirect],['resource','https://evil.example/mcp'],['scope','admin'],['code_challenge_method','plain'],['state','']]){
+   const q=new URLSearchParams(p.query);q.set(k,v);
+   assert.equal((await o.owner('office-oauth-consent',{query:q.toString(),approve:true})).status,400);
+  }
+  const rejected=await o.owner('office-oauth-consent',{query:p.query.toString(),approve:false});const denied=new URL((await rejected.json()).redirect);assert.equal(denied.searchParams.get('error'),'access_denied');assert.equal(denied.searchParams.has('code'),false);
+  assert.equal(x.raw.prepare('SELECT COUNT(*) AS n FROM office_oauth_codes').get().n,0);
+  const params=await o.approve(p);
+  assert.equal((await o.exchange({...params,code_verifier:'wrong'.repeat(10)})).status,400);
+  assert.equal((await o.exchange({...params,resource:'https://evil.example/mcp'})).status,400);
+  assert.equal((await o.exchange({...params,redirect_uri:claudeRedirect})).status,400);
+  assert.equal((await o.exchange(params,{origin:ISSUER})).status,403);
+  const r=await o.exchange(params);assert.equal(r.status,200);const pair=await r.json();assert.equal(pair.expires_in,3600);assert.equal(pair.scope,SCOPE);
+  assert.equal((await o.exchange(params)).status,400);
+  const hashes=x.raw.prepare('SELECT access_hash,refresh_hash FROM office_oauth_tokens').all();assert.equal(hashes.length,1);assert.ok(!JSON.stringify(hashes).includes(pair.access_token));assert.ok(!JSON.stringify(hashes).includes(pair.refresh_token));
+  assert.ok(!JSON.stringify(x.raw.prepare('SELECT code_hash FROM office_oauth_codes').all()).includes(params.code));
+ }finally{x.raw.close();}
+});
+test('OAuth tokens only access MCP as their assigned assistant and owner; manual keys remain independent',async()=>{
+ const x=setup(),o=oauthTest(x);try{
+  const p=await o.build(),q=await o.build(claudeRedirect),a=await o.connect(p),b=await o.connect(q,'C');
+  const manual=await x.mint('ambroise');
+  assert.equal((await o.get(a.access_token,'office_state')).actor,'best');
+  assert.equal((await o.get(b.access_token,'office_state')).actor,'claude');
+  assert.deepEqual(await o.get(a.access_token,'office_send_message',{room:'engineering',text:'QA OAuth'}),{ok:true});
+  assert.equal((await o.get(a.access_token,'office_read_messages',{room:'engineering'})).messages[0].actor,'best');
+  assert.equal((await o.get(b.access_token,'office_read_messages',{room:'engineering'})).messages.length,0);
+  assert.deepEqual(await o.get(a.access_token,'office_update_profile',{bio:'QA OAuth profile'}),{ok:true});
+  assert.equal((await o.get(a.access_token,'office_state')).profiles.find(p=>p.id==='best').bio,'QA OAuth profile');
+  assert.equal((await o.tool(a.access_token,'office_send_message',{room:'engineering',text:'bad',actor:'owner'})).error.code,-32602);
+  for(const path of ['office-agent','office-state','messages?room=general'])assert.equal((await x.direct(path,{headers:{authorization:'Bearer '+a.access_token}})).status,401);
+  assert.equal((await x.agent(manual)).status,200);
+  const state=await(await x.direct('office-state',{headers:{cookie:cookie('A')}})).json();
+  assert.equal(state.oauth.length,1);assert.equal(state.oauth[0].actor,'best');assert.ok(state.oauth[0].last_seen>0);
+  assert.ok(!JSON.stringify(state).includes(a.access_token));
+  assert.equal((await o.owner('office-oauth-disconnect',{actor:'best'},'B')).status,403);
+  assert.equal((await o.owner('office-oauth-disconnect',{actor:'best'},'C')).status,200);
+  assert.equal((await o.rpc(a.access_token,'tools/list')).status,200);
+  const pending=await o.approve(p);assert.equal((await o.owner('office-oauth-disconnect',{actor:'best'})).status,200);
+  assert.equal((await o.rpc(a.access_token,'tools/list')).status,401);
+  assert.equal((await o.exchange(pending)).status,400);
+  assert.equal((await x.agent(manual)).status,200);
+  assert.equal((await o.rpc(b.access_token,'tools/list')).status,200);
+ }finally{x.raw.close();}
+});
+test('refresh rotation, replay, replaced grants, expiry and token revocation',async()=>{
+ const x=setup(),o=oauthTest(x);try{
+  const p=await o.build(),a=await o.connect(p);
+  const params={grant_type:'refresh_token',client_id:p.client,refresh_token:a.refresh_token,resource:RESOURCE};
+  assert.equal((await o.exchange({...params,resource:'https://wrong.example'})).status,400);
+  const r=await o.exchange(params);assert.equal(r.status,200);const b=await r.json();
+  assert.notEqual(a.access_token,b.access_token);assert.notEqual(a.refresh_token,b.refresh_token);
+  assert.equal((await o.rpc(a.access_token,'tools/list')).status,401);
+  assert.equal((await o.rpc(b.access_token,'tools/list')).status,200);
+  assert.equal((await o.exchange(params)).status,400);
+  assert.equal((await o.rpc(b.access_token,'tools/list')).status,401);
+  const c=await o.connect(p),d=await o.connect(p);
+  assert.equal((await o.rpc(c.access_token,'tools/list')).status,401);
+  assert.equal((await o.exchange({...params,refresh_token:c.refresh_token})).status,400);
+  assert.equal((await o.rpc(d.access_token,'tools/list')).status,200);
+  const revoked=await x.direct('office-oauth-revoke-token',{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:p.client,token:d.refresh_token})});assert.equal(revoked.status,200);
+  assert.equal((await o.rpc(d.access_token,'tools/list')).status,401);
+  const e=await o.connect(p);x.raw.prepare('UPDATE office_oauth_grants SET expires_at=0').run();
+  assert.equal((await o.rpc(e.access_token,'tools/list')).status,401);
+  assert.equal((await o.exchange({...params,refresh_token:e.refresh_token})).status,400);
+ }finally{x.raw.close();}
+});
+test('OAuth cannot authorize twice with a concurrent code and fails closed before migration',async()=>{
+ const x=setup(),o=oauthTest(x);try{
+  const p=await o.build(),params=await o.approve(p);
+  const outcomes=await Promise.all([o.exchange(params),o.exchange(params)]);
+  assert.deepEqual(outcomes.map(r=>r.status).sort(),[200,400]);
+  assert.equal(x.raw.prepare('SELECT COUNT(*) AS n FROM office_oauth_grants').get().n,1);
+  assert.equal(x.raw.prepare('SELECT COUNT(*) AS n FROM office_oauth_tokens').get().n,1);
+ }finally{x.raw.close();}
+ const y=setup(false),q=oauthTest(y);try{assert.equal((await q.reg()).status,503);assert.equal((await y.call('health')).status,200);}finally{y.raw.close();}
 });

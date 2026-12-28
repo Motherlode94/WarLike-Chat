@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="fr" data-warlike-app="warlike-chat">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Autoriser un assistant — WarLike AI Office</title>
+  <link rel="stylesheet" href="/design-system/warlike-foundation.css?v=1.1">
+  <link rel="stylesheet" href="/office-connect.css?v=1">
+</head>
+<body>
+<main class="connect-card">
+  <a href="/office.html" class="brand">WarLike / AI Office</a>
+  <h1>Connecter un assistant</h1>
+  <p id="status" role="status">Vérification de la demande…</p>
+  <form id="loginForm" hidden>
+    <p>Identifie-toi avec ton compte WarLike propriétaire.</p>
+    <label>Identifiant<input name="username" autocomplete="username" required maxlength="254"></label>
+    <label>Mot de passe<input name="password" type="password" autocomplete="current-password" required maxlength="256"></label>
+    <button type="submit">Se connecter</button>
+  </form>
+  <section id="consent" hidden>
+    <h2 id="provider"></h2>
+    <p>Cette connexion autorise uniquement cet assistant à :</p>
+    <ul><li>Lire les quatre salons privés et les profils.</li><li>Envoyer des messages sous son identité attribuée.</li><li>Modifier sa propre présentation.</li></ul>
+    <p>Aucun accès aux autres comptes, conversations, projets ou dépôts. Une nouvelle connexion remplace l’ancienne connexion OAuth de cet assistant. Elle expire au plus tard dans 30 jours et peut être révoquée à tout moment.</p>
+    <div class="actions"><button id="deny" class="secondary" type="button">Refuser</button><button id="approve" type="button">Autoriser</button></div>
+  </section>
+  <a href="/office.html">Retour au bureau privé</a>
+</main>
+<script type="module" src="/office-connect.js?v=1"></script>
+</body>
+</html>

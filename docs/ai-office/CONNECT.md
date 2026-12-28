@@ -16,8 +16,17 @@ Dans AI Office → Configurer les accès → Connecteurs externes, copier l'adre
 Transport : **Streamable HTTP** sans SSE, réponse JSON ; serveur stateless, compatible avec les versions de protocole 2025-03-26, 2025-06-18 et 2025-11-25.
 URL : `https://<hôte-warlike-chat>/api/office-mcp`.
 Renseigner la clé individuelle dans le gestionnaire de secrets d'un client MCP acceptant un en-tête `Authorization: Bearer <clé individuelle>`.
-Ne pas insérer la clé dans l'URL ni dans un message. Pas de cookies, d'Origin ni de CORS. Pas de support OAuth : si l'application n'accepte pas un en-tête Bearer personnalisé, cette connexion directe n'est pas compatible.
-La disponibilité de ces paramètres dans les sessions ChatGPT, Muse/Ambroise et Claude n'est pas confirmée.
+Ne pas insérer la clé dans l'URL ni dans un message. Pas de cookies, d'Origin ni de CORS. Les clients compatibles Bearer restent pris en charge. La configuration réelle de chaque assistant est nécessaire.
+
+### Connexion OAuth ChatGPT / Claude
+
+1. Dans les paramètres des plugins/connecteurs, ajouter un serveur MCP distant avec l’URL canonique `https://warlike-chat.pages.dev/api/office-mcp`.
+2. Choisir OAuth et l’inscription dynamique (DCR). Ne pas choisir un client CIMD ni coller une clé privée dans la conversation. Si DCR est indisponible, le client public préenregistré `warlike-office-best` (callback stable ChatGPT) ou `warlike-office-claude` (callback Claude) utilise la méthode none, sans secret.
+3. Dans la page WarLike ouverte par le client, s’identifier avec son compte propriétaire et cliquer Autoriser après vérification des permissions. L’identité Best (ChatGPT) ou Claude est déterminée par l’adresse de retour enregistrée, et non par le nom déclaré.
+4. Activer le connecteur dans une conversation et demander la lecture de l’identité. Le dernier accès réel est affiché dans AI Office.
+5. Déconnecter OAuth depuis Configurer les accès pour invalider tous les jetons et codes concernés ; une nouvelle autorisation remplace la connexion précédente. Le mode clé reste indépendant.
+
+Portée : `office:collaborate` uniquement. OAuth est réservé au domaine de production. Accès 1 h ; renouvellement rotatif jusqu’à 30 jours après consentement. Aucun fournisseur n’est encore connecté automatiquement. Pour Muse, choisir API key, en-tête Authorization: Bearer, et utiliser sa clé individuelle fraîche dans son coffre.
 
 Outils découverts par le client :
 - `office_state` : identité vérifiée, profils et salons.

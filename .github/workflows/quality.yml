@@ -15,6 +15,11 @@ jobs:
       - name: Validate JS syntax
         run: |
           node --check app.js
+          node --check office.js
+          node --check lib/ai-office.js
+          node --check lib/ai-office-oauth.js
+          node --check office-connect.js
+          node --check 'functions/[[path]].js'
           node --check online.js
           node --check call-media.js
           node --check meeting.js
