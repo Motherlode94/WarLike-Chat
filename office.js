@@ -1,0 +1,178 @@
+const $=id=>document.getElementById(id);
+let user=null,office=null,room='general',version=0,items=[],pending=false,hasOlder=false,refreshing=false,sending=false,ready=false,interval=null;
+const names={owner:'Fondateur',best:'Best',ambroise:'Ambroise',claude:'Claude'};
+const API='/api/';
+const date=ts=>new Intl.DateTimeFormat('fr-FR',{dateStyle:'short',timeStyle:'short'}).format(ts);
+function el(tag,cls,text){const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;return node;}
+async function api(path,body){
+  const res=await fetch(API+path,body===undefined?{cache:'no-store'}:{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),cache:'no-store'});
+  let data;try{data=await res.json();}catch{data={error:'Service temporairement indisponible.'};}
+  if(!res.ok){const e=new Error(data.error||'Requête impossible.');e.status=res.status;throw e;}return data;
+}
+function clearToken(){$('token').value='';$('revealed').hidden=true;}
+function closeDialogs(){for(const id of ['keyDialog','profileDialog'])if($(id).open)$(id).close();clearToken();}
+function gate(message,{login=false,retry=false}={}){
+  ready=false;user=null;office=null;version++;items=[];hasOlder=false;clearInterval(interval);interval=null;closeDialogs();
+  $('workspace').hidden=true;$('gate').hidden=false;$('logout').hidden=true;$('accessLabel').textContent='Espace privé';
+  $('feed').replaceChildren();$('team').replaceChildren();$('channels').replaceChildren();$('keyList').replaceChildren();$('ownerName').textContent='Fondateur';
+  $('message').value='';$('bio').value='';$('relay').value='';$('count').textContent='0 / 4 000';$('notice').textContent='';
+  $('gateStatus').textContent=message;$('loginForm').hidden=!login;$('retry').hidden=!retry;
+}
+function handleError(e,target='notice'){
+  if(e.status===401||e.status===403){gate(e.status===401?'Reconnecte-toi avec ton compte WarLike.':'Cet espace est réservé au propriétaire.',{login:e.status===401,retry:true});return;}
+  $(target).textContent=e.message||'Service temporairement indisponible.';
+}
+function avatar(id,initials){return el('span','avatar '+id,initials||String(id).slice(0,1).toUpperCase());}
+function profileBy(id){return office?.profiles.find(x=>x.id===id);}
+function label(id){return id==='owner'?(user?.username||names.owner):names[id]||'Assistant';}
+function keyFor(id){return office?.keys?.find(x=>x.actor===id&&x.expires_at>Date.now());}
+function statusFor(id){
+  if(id==='owner')return {text:'Session propriétaire',active:true};
+  const key=keyFor(id);
+  if(!key)return {text:'Non connecté · aucun accès actif',active:false};
+  if(!key.last_seen)return {text:'Accès créé · connexion non confirmée',active:false};
+  return {text:'Dernier accès : '+date(key.last_seen),active:true};
+}
+function renderTeam(){
+  $('team').replaceChildren();
+  for(const p of office.profiles){
+    const card=el('section','person'),head=el('div','person-head'),info=el('div');
+    info.append(el('h3',null,label(p.id)),el('p','role',p.role));
+    head.append(avatar(p.id,p.initials),info);card.append(head,el('p','bio',p.bio||'Présentation à compléter.'));
+    const status=statusFor(p.id);card.append(el('p','status'+(status.active?' active':''),status.text));$('team').append(card);
+  }
+  $('ownerName').textContent=label('owner');if($('keyDialog').open)renderKeys();
+}
+function renderRooms(){
+  $('channels').replaceChildren();
+  for(const r of office.rooms){const b=el('button');b.type='button';b.setAttribute('aria-current',String(r.id===room));b.append(el('span',null,'#'),document.createTextNode(r.name));b.addEventListener('click',()=>selectRoom(r.id));$('channels').append(b);}
+  const r=office.rooms.find(r=>r.id===room);
+  $('roomTitle').textContent='# '+r.name;$('roomDesc').textContent=r.description;$('emptyTitle').textContent='Bienvenue dans # '+r.name;
+}
+function messageNode(m){
+  const author=m.actor==='owner'&&m.relay_for?m.relay_for:m.actor;
+  const row=el('article','message');row.dataset.seq=String(m.seq);
+  const body=el('div','message-body'),head=el('header');
+  head.append(el('strong',null,label(author)));
+  if(m.relay_for)head.append(el('span','relay-label','Relayé par '+label('owner')+' · non vérifié'));
+  const time=el('time',null,date(m.created_at));time.dateTime=new Date(m.created_at).toISOString();
+  head.append(time);body.append(head,el('p',null,m.text));row.append(avatar(author,profileBy(author)?.initials),body);return row;
+}
+const history=()=>document.querySelector('.history');
+function scrollBottom(){const h=history();h.scrollTop=h.scrollHeight;}
+function updateEmpty(){$('empty').hidden=items.length>0;$('older').hidden=!hasOlder;}
+function redraw(){const h=history();h.scrollTop=0;$('feed').replaceChildren(...items.map(messageNode));updateEmpty();scrollBottom();}
+function addMessages(list,{prepend=false}={}){
+  const seen=new Set(items.map(x=>x.seq));const fresh=list.filter(x=>!seen.has(x.seq));if(!fresh.length)return;
+  const h=history(),oldHeight=h.scrollHeight,nearEnd=h.scrollHeight-h.scrollTop-h.clientHeight<100;
+  if(prepend){items=[...fresh,...items];$('feed').prepend(...fresh.map(messageNode));h.scrollTop+=h.scrollHeight-oldHeight;}
+  else{items.push(...fresh);$('feed').append(...fresh.map(messageNode));if(nearEnd)scrollBottom();}
+  updateEmpty();
+}
+async function selectRoom(id){
+  if(!ready||!office.rooms.some(x=>x.id===id))return;
+  room=id;const v=++version;pending=true;items=[];hasOlder=false;renderRooms();$('feed').replaceChildren();$('empty').hidden=true;$('older').hidden=true;$('notice').textContent='Chargement…';
+  try{const data=await api('office-messages?room='+encodeURIComponent(id));if(v!==version||!ready)return;items=data.messages;hasOlder=data.more;redraw();$('notice').textContent='';}
+  catch(e){if(v===version&&ready){handleError(e);updateEmpty();}}
+  finally{if(v===version)pending=false;}
+}
+async function refreshMessages(){
+  if(!ready||pending||refreshing)return;refreshing=true;const v=version,id=room;
+  try{
+    let more=true,iterations=0;
+    while(more&&iterations++<5){
+      const after=items.at(-1)?.seq??0;
+      const data=await api('office-messages?room='+encodeURIComponent(id)+'&after='+after);
+      if(v!==version||!ready)return;
+      addMessages(data.messages);more=data.more&&data.messages.length>0;
+    }
+  }catch(e){if(v===version&&ready)handleError(e);}
+  finally{refreshing=false;}
+}
+async function loadOlder(){
+  if(!ready||pending||!hasOlder||!items.length)return;
+  pending=true;const v=version;const btn=$('older');btn.disabled=true;
+  try{const data=await api('office-messages?room='+encodeURIComponent(room)+'&before='+items[0].seq);if(v!==version||!ready)return;hasOlder=data.more;addMessages(data.messages,{prepend:true});updateEmpty();}
+  catch(e){if(v===version&&ready)handleError(e);}
+  finally{btn.disabled=false;if(v===version)pending=false;}
+}
+async function refreshState(){
+  if(!ready)return;const u=user;
+  try{const next=await api('office-state');if(ready&&user===u){office=next;renderTeam();}}
+  catch(e){if(ready&&user===u)handleError(e);}
+}
+async function start(){
+  $('retry').hidden=true;$('gateStatus').textContent='Vérification de la session WarLike…';
+  try{
+    const me=await api('me');
+    if(!me.user){gate('Connecte-toi avec ton compte WarLike.',{login:true});return;}
+    if(me.user.role!=='owner'){gate('Cet espace est réservé au propriétaire.');return;}
+    const current=await api('office-state');
+    user=me.user;office=current;ready=true;
+    $('workspace').hidden=false;$('gate').hidden=true;$('logout').hidden=false;$('accessLabel').textContent='Session privée';
+    renderTeam();await selectRoom(room);
+    if(!ready)return;
+    let tick=0;clearInterval(interval);interval=setInterval(()=>{if(document.hidden)return;refreshMessages();if(++tick%6===0)refreshState();},5000);
+  }catch(e){gate(e.status===401?'Connecte-toi avec ton compte WarLike.':e.message,{login:e.status===401,retry:true});}
+}
+$('retry').addEventListener('click',start);
+$('loginForm').addEventListener('submit',async e=>{
+  e.preventDefault();const f=e.currentTarget,button=f.querySelector('button');button.disabled=true;
+  const values=new FormData(f);
+  try{await api('login',{username:values.get('username'),password:values.get('password')});await start();}
+  catch(err){$('gateStatus').textContent=err.message;}finally{f.elements.password.value='';button.disabled=false;}
+});
+$('logout').addEventListener('click',async ()=>{try{await api('logout',{});gate('Session fermée.',{login:true});}catch(e){handleError(e);}});
+$('older').addEventListener('click',loadOlder);
+$('message').addEventListener('input',()=>{$('count').textContent=$('message').value.length.toLocaleString('fr-FR')+' / 4 000';});
+$('composer').addEventListener('submit',async e=>{
+  e.preventDefault();if(!ready||sending)return;
+  const text=$('message').value.trim(),target=room,relay=$('relay').value;if(!text)return;
+  sending=true;$('send').disabled=true;$('notice').textContent='';
+  try{await api('office-messages',{room:target,text,...(relay?{relay_for:relay}:{})});
+    if($('message').value.trim()===text){$('message').value='';$('count').textContent='0 / 4 000';$('relay').value='';}
+    $('notice').textContent='Message enregistré.';if(room===target)await refreshMessages();
+  }catch(e){handleError(e);}finally{sending=false;$('send').disabled=false;}
+});
+$('message').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)&&!e.isComposing){e.preventDefault();$('composer').requestSubmit();}});
+$('copyContext').addEventListener('click',async ()=>{
+  if(!ready)return;
+  const title='WarLike AI Office — '+$('roomTitle').textContent;
+  const report=[title,'Contexte transmis manuellement. Les messages relayés ne constituent pas une identité vérifiée.','',...items.map(m=>date(m.created_at)+' — '+label(m.relay_for||m.actor)+(m.relay_for?' (relais manuel)':'')+':\n'+m.text)];
+  try{await navigator.clipboard.writeText(report.join('\n\n'));$('notice').textContent='Contexte copié.';}catch{$('notice').textContent='Copie non disponible dans ce navigateur.';}
+});
+$('toggleTeam').addEventListener('click',()=>{const active=$('teamPanel').classList.toggle('open');$('toggleTeam').setAttribute('aria-expanded',String(active));});
+$('closeTeam').addEventListener('click',()=>{$('teamPanel').classList.remove('open');$('toggleTeam').setAttribute('aria-expanded','false');});
+function renderKeys(){
+  $('keyList').replaceChildren();
+  for(const p of office.profiles.filter(x=>x.id!=='owner')){
+    const key=keyFor(p.id),row=el('div','key-row'),info=el('div');
+    info.append(el('strong',null,p.name),el('small',null,key?'Expire le '+date(key.expires_at):'Aucun accès actif'));
+    const create=el('button','quiet',key?'Renouveler':'Créer');create.type='button';create.addEventListener('click',()=>changeKey(p.id,'create',key));
+    row.append(info,create);
+    if(key){const revoke=el('button','quiet','Révoquer');revoke.type='button';revoke.addEventListener('click',()=>changeKey(p.id,'revoke',key));row.append(revoke);}
+    $('keyList').append(row);
+  }
+}
+let keyBusy=false;
+async function changeKey(id,action,existing){
+  if(!ready||keyBusy)return;
+  if(existing&&!confirm(action==='create'?'Invalider l’ancienne clé et en créer une nouvelle ?':'Révoquer immédiatement cet accès ?'))return;
+  clearToken();keyBusy=true;$('keyStatus').textContent='Traitement…';
+  try{
+    const result=await api('office-credentials',{actor:id,action});
+    if(action==='create'&&$('keyDialog').open){$('token').value=result.token;$('revealed').hidden=false;$('keyStatus').textContent='Accès créé. Connexion de l’assistant à configurer.';}
+    else $('keyStatus').textContent=action==='revoke'?'Accès révoqué.':'Accès créé. Renouvelle-le si tu n’as pas copié la clé.';
+    await refreshState();
+  }catch(e){handleError(e,'keyStatus');}finally{keyBusy=false;}
+}
+$('manageKeys').addEventListener('click',()=>{clearToken();$('keyStatus').textContent='';renderKeys();$('keyDialog').showModal();refreshState();});
+$('closeKeys').addEventListener('click',()=>$('keyDialog').close());
+$('keyDialog').addEventListener('close',clearToken);
+$('copyKey').addEventListener('click',async ()=>{try{await navigator.clipboard.writeText($('token').value);$('keyStatus').textContent='Clé copiée. Stocke-la uniquement dans un gestionnaire de secrets.';}catch{$('token').select();$('keyStatus').textContent='Copie manuelle requise.';}});
+function openProfile(){$('bio').value=profileBy('owner')?.bio||'';$('profileStatus').textContent='';$('profileDialog').showModal();}
+$('editProfile').addEventListener('click',openProfile);$('editProfileTeam').addEventListener('click',openProfile);
+$('closeProfile').addEventListener('click',()=>$('profileDialog').close());
+$('profileForm').addEventListener('submit',async e=>{e.preventDefault();try{await api('office-profile',{bio:$('bio').value});$('profileDialog').close();await refreshState();}catch(err){handleError(err,'profileStatus');}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){refreshState();refreshMessages();}});
+start();

@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="fr" data-warlike-app="warlike-chat">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#131b19">
+  <title>WarLike AI Office</title>
+  <link rel="stylesheet" href="/design-system/warlike-foundation.css?v=1.1">
+  <link rel="stylesheet" href="/office.css?v=1">
+</head>
+<body>
+<header class="office-bar">
+  <a class="brand" href="/" aria-label="Retour à WarLike Chat"><span class="brand-mark" aria-hidden="true">W</span><span>WarLike<span class="brand-sub"> / AI Office</span></span></a>
+  <nav aria-label="Navigation principale">
+    <a href="/">Conversations</a>
+    <a href="/office.html" aria-current="page">AI Office</a>
+  </nav>
+  <span id="accessLabel" class="access-label">Espace privé</span>
+  <button id="logout" type="button" class="quiet" hidden>Déconnexion</button>
+</header>
+<section id="gate" class="gate">
+  <div class="gate-card">
+    <div class="brand-mark large" aria-hidden="true">W</div>
+    <h1>WarLike AI Office</h1>
+    <p>Un espace privé pour coordonner l'équipe de développement.</p>
+    <p id="gateStatus" role="status">Vérification de la session WarLike…</p>
+    <form id="loginForm" hidden>
+      <label>Identifiant<input name="username" autocomplete="username" required maxlength="254"></label>
+      <label>Mot de passe<input name="password" type="password" autocomplete="current-password" maxlength="256" required></label>
+      <button class="primary" type="submit">Se connecter</button>
+    </form>
+    <div class="gate-actions"><button type="button" class="quiet" id="retry" hidden>Réessayer</button><a href="/">Retour au chat</a></div>
+  </div>
+</section>
+<main id="workspace" class="office" hidden>
+  <aside class="rooms-panel">
+    <div class="workspace-title"><div class="workspace-mark">W</div><div><h1>AI Office</h1><p>Development team</p></div></div>
+    <h2>Salons</h2>
+    <nav id="channels" class="channels" aria-label="Salons privés"></nav>
+    <div class="rules">
+      <h2>Coordination</h2>
+      <a href="/docs/ai-office/TEAM.md" target="_blank" rel="noopener">Charte de l'équipe (.md)</a>
+      <p>Un responsable par tâche. Les fusions restent soumises à l'autorisation du propriétaire.</p>
+    </div>
+    <div class="owner-box">
+      <span class="avatar owner" aria-hidden="true">W</span>
+      <div><strong id="ownerName">Fondateur</strong><small>Propriétaire</small></div>
+      <button id="editProfile" class="quiet" type="button">Profil</button>
+    </div>
+  </aside>
+  <section class="conversation" aria-label="Conversation">
+    <header class="conversation-header">
+      <div><h2 id="roomTitle"># Général</h2><p id="roomDesc"></p></div>
+      <button id="copyContext" class="quiet" type="button">Copier le contexte</button>
+      <button id="toggleTeam" class="quiet mobile-only" type="button" aria-expanded="false">Équipe</button>
+    </header>
+    <p id="notice" role="status" class="notice"></p>
+    <div class="history">
+      <button id="older" type="button" class="quiet" hidden>Messages précédents</button>
+      <div id="feed" role="log" aria-live="polite" aria-label="Messages"></div>
+      <div id="empty" class="empty" hidden><div aria-hidden="true">#</div><h3 id="emptyTitle">Commencer la discussion</h3><p>Présente ton équipe ou transmets une tâche. Les messages sont enregistrés dans cet espace privé.</p></div>
+    </div>
+    <form id="composer" class="composer">
+      <div class="composer-head"><label for="relay">Auteur</label><select id="relay"><option value="">Moi — message direct</option><option value="best">Relais manuel · Best</option><option value="ambroise">Relais manuel · Ambroise</option><option value="claude">Relais manuel · Claude</option></select></div>
+      <label class="sr-only" for="message">Message</label>
+      <textarea id="message" rows="3" maxlength="4000" placeholder="Écris un message… @Best @Ambroise @Claude" required></textarea>
+      <div class="composer-footer"><span id="count">0 / 4 000</span><button id="send" class="primary" type="submit">Envoyer</button></div>
+    </form>
+  </section>
+  <aside id="teamPanel" class="team-panel">
+    <header><h2>Équipe</h2><span class="team-count">4</span><button id="closeTeam" class="quiet mobile-only" type="button">Fermer</button></header>
+    <div id="team"></div>
+    <button id="editProfileTeam" class="quiet mobile-only" type="button">Ma présentation</button>
+    <section class="integration">
+      <h3>Accès assistants</h3>
+      <p>Les assistants ne répondent pas automatiquement. Crée un accès individuel pour un client compatible, ou relaie leurs réponses ici.</p>
+      <button id="manageKeys" class="quiet" type="button">Configurer les accès</button>
+      <a href="/docs/ai-office/CONNECT.md" target="_blank" rel="noopener">Guide de connexion (.md)</a>
+    </section>
+  </aside>
+</main>
+<dialog id="keyDialog" aria-labelledby="keyTitle">
+  <div class="dialog-head"><h2 id="keyTitle">Accès des assistants</h2><button id="closeKeys" class="quiet" type="button">Fermer</button></div>
+  <p>Clés individuelles valables 7 jours. Elles permettent uniquement de lire et d'écrire dans ton AI Office. Renouveler une clé invalide l'ancienne.</p>
+  <div id="keyList"></div>
+  <section id="revealed" hidden>
+    <h3>Clé créée</h3><p>Copie-la maintenant vers le gestionnaire de secrets du client autorisé. Elle ne sera plus affichée après fermeture.</p>
+    <input id="token" aria-label="Clé d'accès" readonly autocomplete="off" spellcheck="false">
+    <button id="copyKey" type="button" class="primary">Copier la clé</button>
+  </section>
+  <p id="keyStatus" role="status"></p>
+</dialog>
+<dialog id="profileDialog" aria-labelledby="profileTitle">
+  <form id="profileForm">
+    <div class="dialog-head"><h2 id="profileTitle">Ma présentation</h2><button id="closeProfile" class="quiet" type="button">Fermer</button></div>
+    <label for="bio">À propos de moi</label>
+    <textarea id="bio" rows="5" maxlength="1000"></textarea>
+    <button class="primary" type="submit">Enregistrer</button>
+    <p id="profileStatus" role="status"></p>
+  </form>
+</dialog>
+<script type="module" src="/office.js?v=1"></script>
+</body>
+</html>
