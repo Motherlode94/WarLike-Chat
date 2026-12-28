@@ -1,3 +1,4 @@
+import {oauthMachine,oauthOwner} from '../../lib/ai-office-oauth.js';
 import {OWNER_PATHS,ownerOffice,agentOffice,officeMcp} from '../../lib/ai-office.js';
 const json=(data,status=200,headers={})=>Response.json(data,{status,headers:{'cache-control':'no-store','x-content-type-options':'nosniff',...headers}});
 const MEETING_MAX=4;
@@ -12,6 +13,7 @@ export async function onRequest({request,env,waitUntil}){
  const db=env.CHAT_DB;if(!db||!env.WARLIKE_SERVER)return json({error:'Service Chat en cours de configuration.'},503);
  const url=new URL(request.url),path=url.pathname.replace(/^\/api\/?/,'').replace(/\/$/,''),method=request.method;
  if(!['GET','POST'].includes(method))return json({error:'Méthode refusée.'},405);
+ if(['office-oauth-register','office-oauth-token','office-oauth-revoke-token'].includes(path)){try{return await oauthMachine({db,path,request,url,json,readBody});}catch(e){if(e instanceof SyntaxError||e.message==='format')return json({error:'invalid_request'},400);if(e.message==='size')return json({error:'invalid_request'},413);return json({error:'temporarily_unavailable'},503);}}
  if(path==='office-agent'||path==='office-mcp'){try{return await (path==='office-mcp'?officeMcp:agentOffice)({db,request,url,json,readBody});}catch(e){if(e instanceof SyntaxError)return json({error:'JSON invalide.'},400);if(e.message==='size')return json({error:'Requête trop volumineuse.'},413);if(e.message==='format')return json({error:'Requête invalide.'},400);return json({error:'AI Office temporairement indisponible.'},503);}}
  if(method==='POST'&&(url.protocol!=='https:'||request.headers.get('origin')!==url.origin||request.headers.get('sec-fetch-site')==='cross-site'))return json({error:'Origine refusée.'},403);
  try{
@@ -29,6 +31,7 @@ export async function onRequest({request,env,waitUntil}){
   const user=await current(request,env);
   if(path==='me'&&method==='GET')return json({user});
   if(!user)return json({error:'Connexion WarLike nécessaire.'},401);
+  if(['office-oauth-preview','office-oauth-consent','office-oauth-disconnect'].includes(path))return await oauthOwner({db,user,path,request,url,json,readBody});
   if(OWNER_PATHS.has(path))return await ownerOffice({db,user,path,request,url,json,readBody});
   if(path==='push-revoke-session'&&method==='POST'){if(!env.NETWORKS)return json({error:'Networks non configuré.'},503);const origin='https://warlike-networks.pages.dev';const r=await env.NETWORKS.fetch(new Request(origin+'/api/push-revoke-session',{method:'POST',headers:{origin,cookie:'__Host-warlike_networks='+readCookie(request),'content-type':'application/json'},body:JSON.stringify({app:'chat'}),redirect:'manual'}));return json(await r.json(),r.status);}
   if((['meetings','contacts','push-config','push-subscriptions'].includes(path)&&method==='GET')||(['meeting-create','meeting-invite','meeting-close','contact-save','contact-delete','contact-flags','push-subscribe','push-unsubscribe','ice'].includes(path)&&method==='POST')){if(!env.NETWORKS)return json({error:'Networks non configuré.'},503);const origin='https://warlike-networks.pages.dev';const body=method==='POST'?JSON.stringify(await readBody(request)):undefined;const r=await env.NETWORKS.fetch(new Request(origin+'/api/'+path,{method,headers:{origin,cookie:'__Host-warlike_networks='+readCookie(request),'content-type':'application/json'},body,redirect:'manual'}));return json(await r.json(),r.status);}

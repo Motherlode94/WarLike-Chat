@@ -4,3 +4,9 @@
   Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
+
+# Le consentement ne doit jamais pouvoir être encadré par un site tiers.
+/office-connect
+  X-Frame-Options: DENY
+/office-connect.html
+  X-Frame-Options: DENY

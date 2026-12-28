@@ -14,7 +14,7 @@ function closeDialogs(){for(const id of ['keyDialog','profileDialog'])if($(id).o
 function gate(message,{login=false,retry=false}={}){
   ready=false;user=null;office=null;version++;items=[];hasOlder=false;clearInterval(interval);interval=null;closeDialogs();
   $('workspace').hidden=true;$('gate').hidden=false;$('logout').hidden=true;$('accessLabel').textContent='Espace privé';
-  $('feed').replaceChildren();$('team').replaceChildren();$('channels').replaceChildren();$('keyList').replaceChildren();$('ownerName').textContent='Fondateur';
+  $('feed').replaceChildren();$('team').replaceChildren();$('channels').replaceChildren();$('keyList').replaceChildren();$('oauthList').replaceChildren();$('ownerName').textContent='Fondateur';
   $('message').value='';$('bio').value='';$('relay').value='';$('count').textContent='0 / 4 000';$('notice').textContent='';
   $('gateStatus').textContent=message;$('loginForm').hidden=!login;$('retry').hidden=!retry;
 }
@@ -26,9 +26,12 @@ function avatar(id,initials){return el('span','avatar '+id,initials||String(id).
 function profileBy(id){return office?.profiles.find(x=>x.id===id);}
 function label(id){return id==='owner'?(user?.username||names.owner):names[id]||'Assistant';}
 function keyFor(id){return office?.keys?.find(x=>x.actor===id&&x.expires_at>Date.now());}
+function oauthFor(id){return office?.oauth?.find(x=>x.actor===id&&x.expires_at>Date.now());}
 function statusFor(id){
   if(id==='owner')return {text:'Session propriétaire',active:true};
-  const key=keyFor(id);
+  const key=keyFor(id),oauth=oauthFor(id);
+  if(oauth?.last_seen)return {text:'OAuth · dernier accès : '+date(oauth.last_seen),active:true};
+  if(oauth)return {text:'OAuth autorisé · connexion non confirmée',active:false};
   if(!key)return {text:'Non connecté · aucun accès actif',active:false};
   if(!key.last_seen)return {text:'Accès créé · connexion non confirmée',active:false};
   return {text:'Dernier accès : '+date(key.last_seen),active:true};
@@ -144,6 +147,13 @@ $('copyContext').addEventListener('click',async ()=>{
 $('toggleTeam').addEventListener('click',()=>{const active=$('teamPanel').classList.toggle('open');$('toggleTeam').setAttribute('aria-expanded',String(active));});
 $('closeTeam').addEventListener('click',()=>{$('teamPanel').classList.remove('open');$('toggleTeam').setAttribute('aria-expanded','false');});
 function renderKeys(){
+  $('oauthList').replaceChildren();
+  for(const id of ['best','claude']){
+    const grant=oauthFor(id),row=el('div','key-row'),info=el('div');
+    info.append(el('strong',null,names[id]),el('small',null,grant?'Autorisé jusqu’au '+date(grant.expires_at):'Non autorisé · depuis les paramètres MCP'));row.append(info);
+    if(grant){const button=el('button','quiet','Déconnecter OAuth');button.type='button';button.addEventListener('click',()=>disconnectOAuth(id));row.append(button);}
+    $('oauthList').append(row);
+  }
   $('keyList').replaceChildren();
   for(const p of office.profiles.filter(x=>x.id!=='owner')){
     const key=keyFor(p.id),row=el('div','key-row'),info=el('div');
@@ -155,6 +165,11 @@ function renderKeys(){
   }
 }
 let keyBusy=false;
+async function disconnectOAuth(actor){
+  if(keyBusy||!ready||!confirm('Déconnecter cet assistant et invalider ses jetons OAuth ?'))return;
+  keyBusy=true;clearToken();
+  try{await api('office-oauth-disconnect',{actor});$('keyStatus').textContent='Connexion OAuth révoquée.';await refreshState();}catch(e){handleError(e,'keyStatus');}finally{keyBusy=false;}
+}
 async function changeKey(id,action,existing){
   if(!ready||keyBusy)return;
   if(existing&&!confirm(action==='create'?'Invalider l’ancienne clé et en créer une nouvelle ?':'Révoquer immédiatement cet accès ?'))return;
