@@ -167,8 +167,9 @@ async function changeKey(id,action,existing){
   }catch(e){handleError(e,'keyStatus');}finally{keyBusy=false;}
 }
 $('manageKeys').addEventListener('click',()=>{clearToken();$('keyStatus').textContent='';renderKeys();$('keyDialog').showModal();refreshState();});
-$('closeKeys').addEventListener('click',()=>$('keyDialog').close());
-$('keyDialog').addEventListener('close',clearToken);
+$('closeKeys').addEventListener('click',()=>{clearToken();$('keyDialog').close();});
+$('keyDialog').addEventListener('cancel',clearToken);
+$('keyDialog').addEventListener('close',()=>{if(!$('keyDialog').open)clearToken();});
 $('copyKey').addEventListener('click',async ()=>{try{await navigator.clipboard.writeText($('token').value);$('keyStatus').textContent='Clé copiée. Stocke-la uniquement dans un gestionnaire de secrets.';}catch{$('token').select();$('keyStatus').textContent='Copie manuelle requise.';}});
 function openProfile(){$('bio').value=profileBy('owner')?.bio||'';$('profileStatus').textContent='';$('profileDialog').showModal();}
 $('editProfile').addEventListener('click',openProfile);$('editProfileTeam').addEventListener('click',openProfile);

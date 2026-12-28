@@ -56,6 +56,12 @@ try{
  assert.equal(await page.locator('#token').inputValue(),'');
  assert.equal(await page.evaluate(()=>JSON.stringify(localStorage).includes('wl-office-')),false);
  await page.locator('#manageKeys').click();
+ await page.locator('#keyList .key-row').nth(1).getByRole('button',{name:'Créer'}).click();
+ await page.locator('#revealed').waitFor({state:'visible'});
+ await page.keyboard.press('Escape');
+ await page.locator('#keyDialog').waitFor({state:'hidden'});
+ assert.equal(await page.locator('#token').inputValue(),'','Escape purges displayed credential');
+ await page.locator('#manageKeys').click();
  await page.locator('#keyList .key-row').first().getByRole('button',{name:'Révoquer'}).waitFor();
  page.once('dialog',d=>d.accept());
  await page.locator('#keyList .key-row').first().getByRole('button',{name:'Révoquer'}).click();
