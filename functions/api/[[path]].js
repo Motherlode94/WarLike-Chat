@@ -1,4 +1,4 @@
-import {OWNER_PATHS,ownerOffice,agentOffice} from '../../lib/ai-office.js';
+import {OWNER_PATHS,ownerOffice,agentOffice,officeMcp} from '../../lib/ai-office.js';
 const json=(data,status=200,headers={})=>Response.json(data,{status,headers:{'cache-control':'no-store','x-content-type-options':'nosniff',...headers}});
 const MEETING_MAX=4;
 const REACTIONS=['👍','❤️','😂','🎉','👀','✅'];
@@ -12,7 +12,7 @@ export async function onRequest({request,env,waitUntil}){
  const db=env.CHAT_DB;if(!db||!env.WARLIKE_SERVER)return json({error:'Service Chat en cours de configuration.'},503);
  const url=new URL(request.url),path=url.pathname.replace(/^\/api\/?/,'').replace(/\/$/,''),method=request.method;
  if(!['GET','POST'].includes(method))return json({error:'Méthode refusée.'},405);
- if(path==='office-agent'){try{return await agentOffice({db,request,url,json,readBody});}catch(e){if(e instanceof SyntaxError)return json({error:'JSON invalide.'},400);if(e.message==='size')return json({error:'Requête trop volumineuse.'},413);if(e.message==='format')return json({error:'Requête invalide.'},400);return json({error:'AI Office temporairement indisponible.'},503);}}
+ if(path==='office-agent'||path==='office-mcp'){try{return await (path==='office-mcp'?officeMcp:agentOffice)({db,request,url,json,readBody});}catch(e){if(e instanceof SyntaxError)return json({error:'JSON invalide.'},400);if(e.message==='size')return json({error:'Requête trop volumineuse.'},413);if(e.message==='format')return json({error:'Requête invalide.'},400);return json({error:'AI Office temporairement indisponible.'},503);}}
  if(method==='POST'&&(url.protocol!=='https:'||request.headers.get('origin')!==url.origin||request.headers.get('sec-fetch-site')==='cross-site'))return json({error:'Origine refusée.'},403);
  try{
   if(path==='health'&&method==='GET'){await db.prepare('SELECT id FROM chat_rooms LIMIT 1').first();return json({ok:true,mode:'warlike-server'});}

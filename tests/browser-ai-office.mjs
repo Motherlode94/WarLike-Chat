@@ -49,9 +49,13 @@ try{
  await page.locator('#profileForm button[type=submit]').click();
  await page.locator('#team').getByText('QA updated profile',{exact:true}).waitFor();
  await page.locator('#manageKeys').click();
+ await page.getByRole('heading',{name:'Connecteurs externes'}).waitFor();
+ assert.equal(await page.locator('#connectorUrl').inputValue(),'http://127.0.0.1:8765/api/office-mcp');
+ assert.equal(await page.locator('#connectorUrl').getAttribute('readonly'),'');
  await page.locator('#keyList .key-row').first().getByRole('button',{name:'Créer'}).click();
  await page.locator('#revealed').waitFor({state:'visible'});
  assert.equal(await page.locator('#token').inputValue(),fakeToken);
+ assert.ok(!(await page.locator('#connectorUrl').inputValue()).includes(fakeToken));
  await page.locator('#closeKeys').click();
  assert.equal(await page.locator('#token').inputValue(),'');
  assert.equal(await page.evaluate(()=>JSON.stringify(localStorage).includes('wl-office-')),false);

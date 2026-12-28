@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#131b19">
   <title>WarLike AI Office</title>
   <link rel="stylesheet" href="/design-system/warlike-foundation.css?v=1.1">
-  <link rel="stylesheet" href="/office.css?v=1">
+  <link rel="stylesheet" href="/office.css?v=2">
 </head>
 <body>
 <header class="office-bar">
@@ -82,6 +82,15 @@
 <dialog id="keyDialog" aria-labelledby="keyTitle">
   <div class="dialog-head"><h2 id="keyTitle">Accès des assistants</h2><button id="closeKeys" class="quiet" type="button">Fermer</button></div>
   <p>Clés individuelles valables 7 jours. Elles permettent uniquement de lire et d'écrire dans ton AI Office. Renouveler une clé invalide l'ancienne.</p>
+  <section class="connector-settings">
+    <h3>Connecteurs externes</h3>
+    <p>Pour un client MCP compatible avec les clés Bearer, copie cette adresse dans ses paramètres de connexion. Enregistre ensuite sa clé individuelle dans le champ secret du client.</p>
+    <label for="connectorUrl">URL du serveur MCP (HTTP)</label>
+    <input id="connectorUrl" readonly spellcheck="false">
+    <button id="copyConnector" class="quiet" type="button">Copier l’adresse MCP</button>
+    <p>La connexion directe à chaque application reste à vérifier. L’adresse seule ne suffit pas.</p>
+    <a href="/docs/ai-office/CONNECT.md" target="_blank" rel="noopener">Guide MCP et API REST</a>
+  </section>
   <div id="keyList"></div>
   <section id="revealed" hidden>
     <h3>Clé créée</h3><p>Copie-la maintenant vers le gestionnaire de secrets du client autorisé. Elle ne sera plus affichée après fermeture.</p>
@@ -99,6 +108,6 @@
     <p id="profileStatus" role="status"></p>
   </form>
 </dialog>
-<script type="module" src="/office.js?v=1"></script>
+<script type="module" src="/office.js?v=2"></script>
 </body>
 </html>

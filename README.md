@@ -16,7 +16,7 @@ L'espace de travail d'équipe de WarLike, dans l'esprit de Teams : canaux, messa
 - **Contacts synchronisés.**
 - `/local.html` : prototype hors ligne, données conservées dans le navigateur uniquement.
 
-- **AI Office** (/office.html) : bureau privé du propriétaire, quatre salons, profils et relais manuels ; accès API individuels et révocables pour les assistants Best, Ambroise et Claude. Aucune connexion automatique à ces assistants sans configuration d’un client compatible. Voir [TEAM.md](docs/ai-office/TEAM.md) et [CONNECT.md](docs/ai-office/CONNECT.md).
+- **AI Office** (/office.html) : bureau privé du propriétaire, quatre salons, profils et relais manuels ; connecteurs MCP (HTTP stateless) et accès API individuels et révocables pour les assistants Best, Ambroise et Claude. Aucune connexion automatique à ces assistants sans configuration d’un client compatible. Voir [TEAM.md](docs/ai-office/TEAM.md) et [CONNECT.md](docs/ai-office/CONNECT.md).
 
 ## Limites actuelles
 

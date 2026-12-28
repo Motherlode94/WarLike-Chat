@@ -97,7 +97,53 @@ test('office DOM contract and first-party assets',()=>{
  const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(x=>x[1]);
  assert.equal(new Set(ids).size,ids.length);
  for(const [,id] of js.matchAll(/\$\('([^']+)'\)/g))assert.ok(ids.includes(id),'missing control '+id);
- assert.ok(html.includes('src="/office.js?v=1"'));
- assert.ok(html.includes('href="/office.css?v=1"'));
+ assert.ok(html.includes('src="/office.js?v=2"'));
+ assert.ok(html.includes('href="/office.css?v=2"'));
  assert.ok(readFileSync(new URL('../index.html',import.meta.url),'utf8').includes('href="/office.html"'));
+});
+
+test('MCP initialization, tools, authenticated writes and strict owner isolation',async()=>{
+ const x=setup();try{
+  const a=await x.mint('best'),b=await x.mint('claude','C');
+  const rpc=(token,method,params={},id=1)=>x.agent(token,'office-mcp',{jsonrpc:'2.0',method,params,id});
+  const result=async(...args)=>(await(await rpc(...args)).json()).result;
+  const call=async(token,name,args={})=>result(token,'tools/call',{name,arguments:args});
+  const value=async(...args)=>JSON.parse((await call(...args)).content[0].text);
+  const init=await result(a,'initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'QA',version:'1'}});
+  assert.equal(init.protocolVersion,'2025-11-25');assert.ok(init.capabilities.tools);
+  assert.equal((await x.agent(a,'office-mcp',{jsonrpc:'2.0',method:'notifications/initialized'})).status,202);
+  assert.deepEqual((await result(a,'tools/list')).tools.map(t=>t.name),['office_state','office_read_messages','office_send_message','office_update_profile']);
+  const state=await value(a,'office_state');assert.equal(state.actor,'best');assert.ok(!('keys' in state));
+  assert.deepEqual(await value(a,'office_send_message',{room:'engineering',text:'QA MCP'}),{ok:true});
+  assert.deepEqual(await value(a,'office_update_profile',{bio:'QA MCP profile'}),{ok:true});
+  assert.equal((await value(a,'office_read_messages',{room:'engineering',after:0})).messages[0].actor,'best');
+  assert.equal((await value(b,'office_read_messages',{room:'engineering'})).messages.length,0);
+  assert.equal((await value(b,'office_state')).profiles.find(p=>p.id==='best').bio,'Architecture, audits, conception et documentation.');
+  assert.equal((await call(a,'office_send_message',{room:'engineering',text:'again'})).isError,true);
+  assert.equal((await(await rpc(a,'tools/call',{name:'office_send_message',arguments:{room:'engineering',text:'bad',actor:'owner'}})).json()).error.code,-32602);
+  assert.equal((await(await rpc(a,'tools/call',{name:'office_read_messages',arguments:{room:'engineering',after:1,before:2}})).json()).error.code,-32602);
+  assert.equal((await(await rpc(a,'tools/call',{name:'office_send_message',arguments:{room:'engineering',text:'bad',relay_for:'claude'}})).json()).error.code,-32602);
+  assert.equal((await(await rpc(a,'tools/call',{name:'office_keys'})).json()).error.code,-32602);
+  assert.equal((await(await rpc(a,'unknown')).json()).error.code,-32601);
+  assert.equal((await x.agent(a,'office-mcp')).status,405);
+  // Notifications cannot initiate writes.
+  assert.equal((await x.agent(a,'office-mcp',{jsonrpc:'2.0',method:'tools/call',params:{name:'office_update_profile',arguments:{bio:'not allowed'}}})).status,202);
+  assert.equal((await value(a,'office_state')).profiles.find(p=>p.id==='best').bio,'QA MCP profile');
+ }finally{x.raw.close();}
+});
+test('MCP refuses every unauthorized or browser-origin request, honors revocation and expiry',async()=>{
+ const x=setup();try{
+  const a=await x.mint('best'),body={jsonrpc:'2.0',id:1,method:'tools/list'};
+  assert.equal((await x.agent('invalid','office-mcp',body)).status,401);
+  assert.equal((await x.call('office-mcp',{method:'POST',token:a,body,session:'A'})).status,403);
+  assert.equal((await x.call('office-mcp',{method:'POST',token:a,body,foreignOrigin:origin})).status,403);
+  assert.equal((await x.call('office-mcp',{method:'POST',token:a,body,protocol:'http'})).status,403);
+  assert.equal((await x.call('office-mcp',{method:'POST',token:a,body,extraHeaders:{'sec-fetch-site':'cross-site'}})).status,403);
+  assert.equal((await x.call('office-mcp',{method:'POST',token:a,body,extraHeaders:{'mcp-protocol-version':'unsupported'}})).status,400);
+  assert.equal((await x.agent(a,'office-mcp',{...body,jsonrpc:'1.0'})).status,400);
+  await x.owner('office-credentials',{actor:'best',action:'revoke'});
+  assert.equal((await x.agent(a,'office-mcp',body)).status,401);
+  const b=await x.mint('best');x.raw.prepare('UPDATE office_keys SET expires_at=0 WHERE actor=?').run('best');
+  assert.equal((await x.agent(b,'office-mcp',body)).status,401);
+ }finally{x.raw.close();}
 });

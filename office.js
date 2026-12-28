@@ -166,6 +166,8 @@ async function changeKey(id,action,existing){
     await refreshState();
   }catch(e){handleError(e,'keyStatus');}finally{keyBusy=false;}
 }
+$('connectorUrl').value=location.origin+'/api/office-mcp';
+$('copyConnector').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('connectorUrl').value);$('keyStatus').textContent='Adresse MCP copiée.';}catch{$('connectorUrl').select();$('keyStatus').textContent='Copie manuelle requise.';}});
 $('manageKeys').addEventListener('click',()=>{clearToken();$('keyStatus').textContent='';renderKeys();$('keyDialog').showModal();refreshState();});
 $('closeKeys').addEventListener('click',()=>{clearToken();$('keyDialog').close();});
 $('keyDialog').addEventListener('cancel',clearToken);
