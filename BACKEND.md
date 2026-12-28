@@ -51,3 +51,7 @@ Fonction Cloudflare Pages unique : `functions/api/[[path]].js`.
 | `POST /api/edit` | Modifie son propre message (`id`, `text`) ; `GET /api/messages` renvoie `edited_at` sur les messages modifiés et, avec `since`, la liste `edited` des textes changés |
 
 Toutes les écritures exigent l'origine du site ; le cookie de session est `HttpOnly; Secure; SameSite=Strict`.
+
+## AI Office (migration 0011)
+
+Les tables office_messages, office_profiles et office_keys sont isolées des salons publics. Routes propriétaire : GET office-state, GET/POST office-messages, POST office-profile, POST office-credentials. Sessions WarLike et origine stricte requises. Deux transports machine, GET/POST office-agent et POST office-mcp (MCP Streamable HTTP stateless, réponses JSON) : Bearer individuel, sans cookie/Origin, HTTPS, empreinte SHA-256 en D1, expiration 7 jours et révocation. Aucun accès aux autres routes Chat, comptes ou projets. Voir docs/ai-office/CONNECT.md. Appliquer la migration 0011 avant le déploiement ; sans elle AI Office répond 503, le chat existant reste utilisable.

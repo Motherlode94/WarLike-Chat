@@ -7,7 +7,7 @@ import path from 'node:path';
 
 const root = path.resolve(import.meta.dirname, '..');
 const read = file => readFileSync(path.join(root, file), 'utf8');
-const pages = ["index.html", "online.html", "local.html", "calls.html", "meeting.html"];
+const pages = ["index.html", "online.html", "local.html", "calls.html", "meeting.html", "office.html"];
 const policy = read('_headers').match(/Content-Security-Policy: (.+)/)[1];
 const directive = name => policy.match(new RegExp(`(?:^|; )${name} ([^;]+)`))?.[1] ?? null;
 
