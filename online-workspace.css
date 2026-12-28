@@ -498,3 +498,23 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline-color:var(--w
   .presence.available{animation:none}
   #typing:not(:empty)::after{animation:none}
 }
+
+/* ------------------------------------------------------------------ */
+/* Compatibilité CI navigateur (verify) : le fil se re-rend à chaque  */
+/* sondage, donc aucune animation de géométrie sur les bulles (les    */
+/* clics Playwright attendent un élément stable), pas de pulse        */
+/* infini, pas de backdrop-filter sur les grandes surfaces            */
+/* défilantes (rendu logiciel en CI), pas de pseudo-contenu dans      */
+/* l'indicateur d'écriture, et assez de marge basse dans la colonne   */
+/* pour que les derniers contrôles défilent hors du bandeau fixe de   */
+/* mise à jour. Le rendu futuriste est inchangé : verres translucides, */
+/* néons, grille holographique.                                       */
+/* ------------------------------------------------------------------ */
+#feed article{animation:none}
+.presence.available{animation:none}
+#typing:not(:empty)::after{content:none;animation:none}
+.exchange aside,#feedWrap{backdrop-filter:none}
+button:active{transform:none}
+.exchange aside{padding-bottom:120px}
+.conversation::before{z-index:0}
+.conversation>*{z-index:1}
