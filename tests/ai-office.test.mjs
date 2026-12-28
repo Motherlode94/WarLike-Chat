@@ -267,3 +267,23 @@ test('OAuth cannot authorize twice with a concurrent code and fails closed befor
  }finally{x.raw.close();}
  const y=setup(false),q=oauthTest(y);try{assert.equal((await q.reg()).status,503);assert.equal((await y.call('health')).status,200);}finally{y.raw.close();}
 });
+
+test('DCR rolling quota recovers and reclaims abandoned registrations without deleting authorized clients',async()=>{
+ const x=setup(),o=oauthTest(x);try{
+  const p=await o.build();await o.connect(p);
+  assert.ok(x.raw.prepare('SELECT authorized_at FROM office_oauth_clients WHERE client_id=?').get(p.client).authorized_at>0);
+  const old=Date.now()-2*86400000;
+  x.raw.prepare('UPDATE office_oauth_clients SET created_at=? WHERE client_id=?').run(old,p.client);
+  const insert=x.raw.prepare('INSERT INTO office_oauth_clients(client_id,actor,redirect_uri,created_at) VALUES (?, ?, ?, ?)');
+  for(let i=0;i<1000;i++)insert.run('stale-'+i,'best',chatgptRedirect,old);
+  assert.equal((await o.reg()).status,201);
+  assert.equal(x.raw.prepare("SELECT COUNT(*) AS n FROM office_oauth_clients WHERE client_id LIKE 'stale-%'").get().n,0);
+  assert.equal(x.raw.prepare('SELECT COUNT(*) AS n FROM office_oauth_clients WHERE client_id=?').get(p.client).n,1);
+  // Recent abandoned registrations are capped, but not after the rolling window.
+  for(let i=0;i<999;i++)insert.run('recent-'+i,'best',chatgptRedirect,Date.now());
+  const full=await o.reg();assert.equal(full.status,429);assert.equal(full.headers.get('retry-after'),'3600');
+  x.raw.prepare("UPDATE office_oauth_clients SET created_at=? WHERE authorized_at IS NULL").run(Date.now()-3600001);
+  assert.equal((await o.reg()).status,201);
+  assert.equal((await o.reg(claudeRedirect)).status,201);
+ }finally{x.raw.close();}
+});
