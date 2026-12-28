@@ -517,4 +517,9 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline-color:var(--w
 button:active{transform:none}
 .exchange aside{padding-bottom:120px}
 .conversation::before{z-index:0}
-.conversation>*{z-index:1}
+/* Le menu compte déroulant doit rester au-dessus de la conversation :
+   la barre d'app en backdrop-filter crée un contexte d'empilement à
+   z-index auto, et les enfants positionnés de la conversation, plus
+   tard dans le DOM, peignaient au-dessus du menu malgré son z-index.
+   On relève donc toute la barre d'app. */
+.app-bar{position:relative;z-index:30}
