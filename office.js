@@ -68,14 +68,28 @@ function gate(message,{login=false,retry=false}={}){
   ready=false;user=null;office=null;version++;items=[];hasOlder=false;clearInterval(interval);interval=null;closeDialogs();
   $('workspace').hidden=true;$('gate').hidden=false;$('logout').hidden=true;$('accessLabel').textContent='Espace privé';
   $('feed').replaceChildren();$('team').replaceChildren();$('channels').replaceChildren();$('keyList').replaceChildren();$('oauthList').replaceChildren();$('ownerName').textContent='Fondateur';
-  $('message').value='';$('bio').value='';$('relay').value='';$('count').textContent='0 / 4 000';$('notice').textContent='';
+  $('message').value='';$('bio').value='';$('avatarFile').value='';$('relay').value='';$('count').textContent='0 / 4 000';$('notice').textContent='';
   $('gateStatus').textContent=message;$('loginForm').hidden=!login;$('retry').hidden=!retry;
 }
 function handleError(e,target='notice'){
   if(e.status===401||e.status===403){gate(e.status===401?'Reconnecte-toi avec ton compte WarLike.':'Cet espace est réservé au propriétaire.',{login:e.status===401,retry:true});return;}
   $(target).textContent=e.message||'Service temporairement indisponible.';
 }
-function avatar(id,initials){return el('span','avatar '+id,initials||String(id).slice(0,1).toUpperCase());}
+function avatar(id,initials){
+  const text=initials||String(id).slice(0,1).toUpperCase(),node=el('span','avatar '+id);
+  const profile=profileBy(id);
+  if(!profile?.avatar){node.textContent=text;return node;}
+  // Image servie par ce site uniquement ; en cas d'erreur, initiales (secours).
+  const img=el('img','avatar-img');img.alt='';img.decoding='async';
+  img.src=API+'office-avatar?actor='+encodeURIComponent(id)+'&v='+(profile.avatar_updated_at||0);
+  img.addEventListener('error',()=>{img.remove();node.textContent=text;});
+  node.append(img);return node;
+}
+async function removeAvatarFor(id){
+  if(!ready||!confirm("Retirer l'avatar de "+label(id)+" ? Ses initiales s'afficheront à la place."))return;
+  try{await api('office-avatar',{action:'remove',actor:id});await refreshState();redraw();}
+  catch(e){handleError(e);}
+}
 function profileBy(id){return office?.profiles.find(x=>x.id===id);}
 function label(id){return id==='owner'?(user?.username||names.owner):names[id]||'Assistant';}
 function keyFor(id){return office?.keys?.find(x=>x.actor===id&&x.expires_at>Date.now());}
@@ -95,9 +109,13 @@ function renderTeam(){
     const card=el('section','person'),head=el('div','person-head'),info=el('div');
     info.append(el('h3',null,label(p.id)),el('p','role',p.role));
     head.append(avatar(p.id,p.initials),info);card.append(head,el('p','bio',p.bio||'Présentation à compléter.'));
-    const status=statusFor(p.id);card.append(el('p','status'+(status.active?' active':''),status.text));$('team').append(card);
+    const status=statusFor(p.id);card.append(el('p','status'+(status.active?' active':''),status.text));
+    if(p.avatar&&p.id!=='owner'){const remove=el('button','quiet','Retirer l\'avatar');remove.type='button';remove.addEventListener('click',()=>removeAvatarFor(p.id));card.append(remove);}
+    $('team').append(card);
   }
-  $('ownerName').textContent=label('owner');if($('keyDialog').open)renderKeys();
+  $('ownerName').textContent=label('owner');
+  const ownerAvatar=avatar('owner',profileBy('owner')?.initials);ownerAvatar.id='ownerAvatar';$('ownerAvatar').replaceWith(ownerAvatar);
+  if($('keyDialog').open)renderKeys();
 }
 function renderRooms(){
   $('channels').replaceChildren();
@@ -242,7 +260,29 @@ $('closeKeys').addEventListener('click',()=>{clearToken();$('keyDialog').close()
 $('keyDialog').addEventListener('cancel',clearToken);
 $('keyDialog').addEventListener('close',()=>{if(!$('keyDialog').open)clearToken();});
 $('copyKey').addEventListener('click',async ()=>{try{await navigator.clipboard.writeText($('token').value);$('keyStatus').textContent='Clé copiée. Stocke-la uniquement dans un gestionnaire de secrets.';}catch{$('token').select();$('keyStatus').textContent='Copie manuelle requise.';}});
-function openProfile(){$('bio').value=profileBy('owner')?.bio||'';$('profileStatus').textContent='';$('profileDialog').showModal();}
+function openProfile(){$('bio').value=profileBy('owner')?.bio||'';$('avatarFile').value='';$('profileStatus').textContent='';$('profileDialog').showModal();}
+function fileBase64(file){
+  return file.arrayBuffer().then(buffer=>{
+    const bytes=new Uint8Array(buffer);let binary='';
+    for(let i=0;i<bytes.length;i+=32768)binary+=String.fromCharCode(...bytes.subarray(i,i+32768));
+    return btoa(binary);
+  });
+}
+$('uploadAvatar').addEventListener('click',async()=>{
+  const file=$('avatarFile').files[0];
+  if(!file){$('profileStatus').textContent='Choisis d\'abord une image PNG, JPEG ou WebP.';return;}
+  if(file.size>512*1024){$('profileStatus').textContent='Image trop volumineuse : 512 Kio maximum.';return;}
+  $('uploadAvatar').disabled=true;$('profileStatus').textContent='Envoi de l\'avatar…';
+  try{
+    await api('office-avatar',{action:'set',image:await fileBase64(file)});
+    $('avatarFile').value='';$('profileStatus').textContent='Avatar enregistré.';
+    await refreshState();redraw();
+  }catch(e){handleError(e,'profileStatus');}finally{$('uploadAvatar').disabled=false;}
+});
+$('removeAvatar').addEventListener('click',async()=>{
+  try{await api('office-avatar',{action:'remove',actor:'owner'});$('profileStatus').textContent='Avatar retiré, initiales affichées.';await refreshState();redraw();}
+  catch(e){handleError(e,'profileStatus');}
+});
 $('editProfile').addEventListener('click',openProfile);$('editProfileTeam').addEventListener('click',openProfile);
 $('closeProfile').addEventListener('click',()=>$('profileDialog').close());
 $('profileForm').addEventListener('submit',async e=>{e.preventDefault();try{await api('office-profile',{bio:$('bio').value});$('profileDialog').close();await refreshState();}catch(err){handleError(err,'profileStatus');}});
