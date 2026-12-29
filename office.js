@@ -1,7 +1,59 @@
+import {createLocalSpeechReader} from './office-audio.js?v=1';
 const $=id=>document.getElementById(id);
 let user=null,office=null,room='general',version=0,items=[],pending=false,hasOlder=false,refreshing=false,sending=false,ready=false,interval=null;
 const names={owner:'Fondateur',best:'Best',ambroise:'Ambroise',claude:'Claude'};
 const API='/api/';
+
+// WLO.AUDIO.01 — lecture vocale locale des messages (voir office-audio.js).
+// Aucune lecture automatique : seuls les boutons ci-dessous démarrent la
+// lecture, avec une voix française locale uniquement (jamais distante).
+const speechSynth='speechSynthesis' in window?window.speechSynthesis:null;
+const reader=createLocalSpeechReader({
+  synthesis:speechSynth,
+  Utterance:window.SpeechSynthesisUtterance??null,
+  onStateChange:()=>refreshAudioControls(),
+  onError:error=>{
+    if(!error?.reason)$('notice').textContent='Lecture vocale interrompue par le navigateur.';
+    refreshAudioControls();
+  },
+});
+function stopReading(){reader.stop();}
+function audioUnavailableReason(status){
+  if(status.available)return '';
+  return status.reason==='unsupported'
+    ?'Lecture vocale indisponible : ce navigateur ne propose pas de synthèse vocale.'
+    :'Lecture vocale indisponible : aucune voix française locale n’est installée. Pour protéger les messages du bureau, aucune voix distante n’est utilisée.';
+}
+function applyAudioState(box,status){
+  const active=reader.currentId===box.dataset.seq&&reader.state!=='idle';
+  const listen=box.querySelector('.audio-listen'),pause=box.querySelector('.audio-pause'),stop=box.querySelector('.audio-stop');
+  listen.hidden=active;pause.hidden=!active;stop.hidden=!active;
+  pause.textContent=reader.state==='paused'?'Reprendre':'Pause';
+  pause.setAttribute('aria-pressed',String(reader.state==='paused'));
+  listen.disabled=!status.available;
+  if(status.available){listen.removeAttribute('title');listen.removeAttribute('aria-describedby');}
+  else{const reason=audioUnavailableReason(status);listen.title=reason;listen.setAttribute('aria-describedby','audioNotice');}
+}
+function refreshAudioControls(){
+  const status=reader.availability();
+  $('audioNotice').textContent=audioUnavailableReason(status);
+  for(const box of document.querySelectorAll('.message-audio'))applyAudioState(box,status);
+}
+function audioControls(m,author){
+  const box=el('div','message-audio');box.dataset.seq=String(m.seq);
+  const listen=el('button','quiet audio-listen','Écouter');listen.type='button';
+  listen.setAttribute('aria-label','Écouter le message de '+label(author));
+  const pause=el('button','quiet audio-pause','Pause');pause.type='button';pause.hidden=true;
+  pause.setAttribute('aria-label','Mettre la lecture en pause ou la reprendre');
+  const stop=el('button','quiet audio-stop','Arrêt');stop.type='button';stop.hidden=true;
+  stop.setAttribute('aria-label','Arrêter la lecture');
+  listen.addEventListener('click',()=>{if(!reader.speak(String(m.seq),m.text))refreshAudioControls();});
+  pause.addEventListener('click',()=>{if(reader.state==='paused')reader.resume();else reader.pause();});
+  stop.addEventListener('click',()=>reader.stop());
+  box.append(listen,pause,stop);
+  applyAudioState(box,reader.availability());
+  return box;
+}
 const date=ts=>new Intl.DateTimeFormat('fr-FR',{dateStyle:'short',timeStyle:'short'}).format(ts);
 function el(tag,cls,text){const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;return node;}
 async function api(path,body){
@@ -12,6 +64,7 @@ async function api(path,body){
 function clearToken(){$('token').value='';$('revealed').hidden=true;}
 function closeDialogs(){for(const id of ['keyDialog','profileDialog'])if($(id).open)$(id).close();clearToken();}
 function gate(message,{login=false,retry=false}={}){
+  stopReading();
   ready=false;user=null;office=null;version++;items=[];hasOlder=false;clearInterval(interval);interval=null;closeDialogs();
   $('workspace').hidden=true;$('gate').hidden=false;$('logout').hidden=true;$('accessLabel').textContent='Espace privé';
   $('feed').replaceChildren();$('team').replaceChildren();$('channels').replaceChildren();$('keyList').replaceChildren();$('oauthList').replaceChildren();$('ownerName').textContent='Fondateur';
@@ -77,21 +130,22 @@ function messageNode(m){
   head.append(el('strong',null,label(author)));
   if(m.relay_for)head.append(el('span','relay-label','Relayé par '+label('owner')+' · non vérifié'));
   const time=el('time',null,date(m.created_at));time.dateTime=new Date(m.created_at).toISOString();
-  head.append(time);body.append(head,el('p',null,m.text));row.append(avatar(author,profileBy(author)?.initials),body);return row;
+  head.append(time);body.append(head,el('p',null,m.text),audioControls(m,author));row.append(avatar(author,profileBy(author)?.initials),body);return row;
 }
 const history=()=>document.querySelector('.history');
 function scrollBottom(){const h=history();h.scrollTop=h.scrollHeight;}
 function updateEmpty(){$('empty').hidden=items.length>0;$('older').hidden=!hasOlder;}
-function redraw(){const h=history();h.scrollTop=0;$('feed').replaceChildren(...items.map(messageNode));updateEmpty();scrollBottom();}
+function redraw(){const h=history();h.scrollTop=0;$('feed').replaceChildren(...items.map(messageNode));updateEmpty();refreshAudioControls();scrollBottom();}
 function addMessages(list,{prepend=false}={}){
   const seen=new Set(items.map(x=>x.seq));const fresh=list.filter(x=>!seen.has(x.seq));if(!fresh.length)return;
   const h=history(),oldHeight=h.scrollHeight,nearEnd=h.scrollHeight-h.scrollTop-h.clientHeight<100;
   if(prepend){items=[...fresh,...items];$('feed').prepend(...fresh.map(messageNode));h.scrollTop+=h.scrollHeight-oldHeight;}
   else{items.push(...fresh);$('feed').append(...fresh.map(messageNode));if(nearEnd)scrollBottom();}
-  updateEmpty();
+  updateEmpty();refreshAudioControls();
 }
 async function selectRoom(id){
   if(!ready||!office.rooms.some(x=>x.id===id))return;
+  stopReading();
   room=id;const v=++version;pending=true;items=[];hasOlder=false;renderRooms();$('feed').replaceChildren();$('empty').hidden=true;$('older').hidden=true;$('notice').textContent='Chargement…';
   try{const data=await api('office-messages?room='+encodeURIComponent(id));if(v!==version||!ready)return;items=data.messages;hasOlder=data.more;redraw();$('notice').textContent='';}
   catch(e){if(v===version&&ready){handleError(e);updateEmpty();}}
@@ -143,7 +197,7 @@ $('loginForm').addEventListener('submit',async e=>{
   try{await api('login',{username:values.get('username'),password:values.get('password')});await start();}
   catch(err){$('gateStatus').textContent=err.message;}finally{f.elements.password.value='';button.disabled=false;}
 });
-$('logout').addEventListener('click',async ()=>{try{await api('logout',{});gate('Session fermée.',{login:true});}catch(e){handleError(e);}});
+$('logout').addEventListener('click',async ()=>{stopReading();try{await api('logout',{});gate('Session fermée.',{login:true});}catch(e){handleError(e);}});
 $('older').addEventListener('click',loadOlder);
 $('message').addEventListener('input',()=>{$('count').textContent=$('message').value.length.toLocaleString('fr-FR')+' / 4 000';});
 $('composer').addEventListener('submit',async e=>{
@@ -233,4 +287,7 @@ $('editProfile').addEventListener('click',openProfile);$('editProfileTeam').addE
 $('closeProfile').addEventListener('click',()=>$('profileDialog').close());
 $('profileForm').addEventListener('submit',async e=>{e.preventDefault();try{await api('office-profile',{bio:$('bio').value});$('profileDialog').close();await refreshState();}catch(err){handleError(err,'profileStatus');}});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){refreshState();refreshMessages();}});
+if(speechSynth&&typeof speechSynth.addEventListener==='function')speechSynth.addEventListener('voiceschanged',refreshAudioControls);
+window.addEventListener('pagehide',()=>reader.stop());
+refreshAudioControls();
 start();
