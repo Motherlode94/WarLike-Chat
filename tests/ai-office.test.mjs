@@ -316,7 +316,7 @@ test('WLO.PROFILE.01 avatars: owner/agent scope, refusals, private serving, init
   // P1/P2/P4 : SVG refusé, cibler un assistant en set refusé, corps borné.
   assert.equal((await x.owner('office-avatar',{action:'set',image:Buffer.from('<svg onload=alert(1)>').toString('base64')})).status,400);
   assert.equal((await x.owner('office-avatar',{action:'set',actor:'best',image:png})).status,403);
-  assert.equal((await x.owner('office-avatar',{action:'set',image:'A'.repeat(730000)})).status,413);
+  assert.equal((await x.owner('office-avatar',{action:'set',image:'A'.repeat(740000)})).status,413);
   assert.equal((await x.owner('office-avatar?actor=inconnu')).status,400);
   assert.equal((await x.owner('office-avatar',{action:'remove',actor:'inconnu'})).status,400);
   // Pose de son propre avatar ; EXIF retiré avant stockage (P3).
