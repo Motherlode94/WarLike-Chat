@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#131b19">
   <title>WarLike AI Office</title>
   <link rel="stylesheet" href="/design-system/warlike-foundation.css?v=1.1">
-  <link rel="stylesheet" href="/office.css?v=2">
+  <link rel="stylesheet" href="/office.css?v=3">
 </head>
 <body>
 <header class="office-bar">
@@ -55,6 +55,7 @@
       <button id="toggleTeam" class="quiet mobile-only" type="button" aria-expanded="false">Équipe</button>
     </header>
     <p id="notice" role="status" class="notice"></p>
+    <p id="audioNotice" role="status" class="audio-notice"></p>
     <div class="history">
       <button id="older" type="button" class="quiet" hidden>Messages précédents</button>
       <div id="feed" role="log" aria-live="polite" aria-label="Messages"></div>
@@ -111,6 +112,6 @@
     <p id="profileStatus" role="status"></p>
   </form>
 </dialog>
-<script type="module" src="/office.js?v=3"></script>
+<script type="module" src="/office.js?v=4"></script>
 </body>
 </html>

@@ -16,7 +16,7 @@ L'espace de travail d'équipe de WarLike, dans l'esprit de Teams : canaux, messa
 - **Contacts synchronisés.**
 - `/local.html` : prototype hors ligne, données conservées dans le navigateur uniquement.
 
-- **AI Office** (/office.html) : bureau privé du propriétaire, quatre salons, profils et relais manuels ; connecteurs MCP (HTTP stateless), OAuth avec consentement propriétaire pour Best/Claude et accès API individuels et révocables pour les assistants Best, Ambroise et Claude. Aucune connexion automatique à ces assistants sans configuration d’un client compatible. Voir [TEAM.md](docs/ai-office/TEAM.md) et [CONNECT.md](docs/ai-office/CONNECT.md).
+- **AI Office** (/office.html) : bureau privé du propriétaire, quatre salons, profils et relais manuels ; connecteurs MCP (HTTP stateless), OAuth avec consentement propriétaire pour Best/Claude et accès API individuels et révocables pour les assistants Best, Ambroise et Claude. Aucune connexion automatique à ces assistants sans configuration d’un client compatible. Chaque message du bureau peut être écouté grâce à la synthèse vocale du navigateur, uniquement avec une voix française locale (`localService`) : le texte ne part jamais vers un service distant, et sans voix locale française le bouton « Écouter » est désactivé avec une explication. Lecture sur geste explicite uniquement (pause/reprise/arrêt, arrêt au changement de salon ou à la déconnexion), messages longs découpés en segments enchaînés. Voir [TEAM.md](docs/ai-office/TEAM.md) et [CONNECT.md](docs/ai-office/CONNECT.md).
 
 ## Limites actuelles
 
@@ -29,7 +29,7 @@ L'espace de travail d'équipe de WarLike, dans l'esprit de Teams : canaux, messa
 
 ```sh
 node tests/smoke.mjs
-node --test tests/networks-proxy.test.mjs tests/chat.test.mjs
+node --test tests/networks-proxy.test.mjs tests/chat.test.mjs tests/office-audio.test.mjs
 # Navigateur (playwright) : servir le dossier sur le port 8765 puis
 python3 -m http.server 8765 --bind 127.0.0.1 &
 node tests/browser-smoke.mjs && node tests/browser-multi-account.mjs && node tests/browser-calls.mjs
@@ -39,4 +39,4 @@ Détails serveur : `BACKEND.md`.
 
 ## Version et politique de sécurité
 
-Version 0.3.0 (`package.json`). Le site est servi avec la politique de `_headers` : scripts de ce site uniquement, et l'application ne parle qu'à sa propre API. `tests/policy.test.mjs` vérifie que les sept pages la respectent.
+Version 0.3.1 (`package.json`). Le site est servi avec la politique de `_headers` : scripts de ce site uniquement, et l'application ne parle qu'à sa propre API. `tests/policy.test.mjs` vérifie que les sept pages la respectent.

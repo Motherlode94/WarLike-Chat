@@ -100,8 +100,8 @@ test('office DOM contract and first-party assets',()=>{
  const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(x=>x[1]);
  assert.equal(new Set(ids).size,ids.length);
  for(const [,id] of js.matchAll(/\$\('([^']+)'\)/g))assert.ok(ids.includes(id),'missing control '+id);
- assert.ok(html.includes('src="/office.js?v=3"'));
- assert.ok(html.includes('href="/office.css?v=2"'));
+ assert.ok(html.includes('src="/office.js?v=4"'));
+ assert.ok(html.includes('href="/office.css?v=3"'));
  assert.ok(readFileSync(new URL('../index.html',import.meta.url),'utf8').includes('href="/office.html"'));
 });
 
