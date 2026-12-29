@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
+import {deflateSync} from 'node:zlib';
 import {onRequest} from '../functions/api/[[path]].js';
 import {onRequest as discovery} from '../functions/[[path]].js';
 import {ISSUER,RESOURCE,SCOPE,RESOURCE_METADATA} from '../lib/ai-office-oauth.js';
@@ -9,7 +10,7 @@ import {ISSUER,RESOURCE,SCOPE,RESOURCE_METADATA} from '../lib/ai-office-oauth.js
 const origin='https://chat.example',cookie=t=>'__Host-warlike_chat='+t.repeat(43);
 function setup(migrate=true){
  const raw=new DatabaseSync(':memory:');
- for(const file of ['0002_warlike_chat.sql','0003_private_chat.sql',...(migrate?['0011_ai_office.sql','0012_ai_office_oauth.sql']:[])])raw.exec(readFileSync(new URL('../migrations/'+file,import.meta.url),'utf8'));
+ for(const file of ['0002_warlike_chat.sql','0003_private_chat.sql',...(migrate?['0011_ai_office.sql','0012_ai_office_oauth.sql','0013_office_avatars.sql']:[])])raw.exec(readFileSync(new URL('../migrations/'+file,import.meta.url),'utf8'));
  const db={prepare(sql){const stmt=raw.prepare(sql);let params=[];return{bind(...x){params=x;return this;},async first(){return stmt.get(...params)||null;},async all(){return {results:stmt.all(...params)};},execute(){return {meta:{changes:Number(stmt.run(...params).changes)}};},async run(){return this.execute();}}},async batch(stmts){raw.exec('BEGIN');try{const results=stmts.map(stmt=>stmt.execute());raw.exec('COMMIT');return results;}catch(e){raw.exec('ROLLBACK');throw e;}}};
  const service={async fetch(req){const value=req.headers.get('cookie')||'';const token=value.slice(-43);const who={'A':{id:'owner-1',name:'QA Owner',role:'owner'},'B':{id:'member-1',name:'QA Member',role:'member'},'C':{id:'owner-2',name:'QA Other',role:'owner'}}[token[0]];return Response.json({user:who||null});}};
  const env={CHAT_DB:db,WARLIKE_SERVER:service};
@@ -100,8 +101,9 @@ test('office DOM contract and first-party assets',()=>{
  const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(x=>x[1]);
  assert.equal(new Set(ids).size,ids.length);
  for(const [,id] of js.matchAll(/\$\('([^']+)'\)/g))assert.ok(ids.includes(id),'missing control '+id);
- assert.ok(html.includes('src="/office.js?v=3"'));
- assert.ok(html.includes('href="/office.css?v=2"'));
+ assert.ok(html.includes('src="/office.js?v=4"'));
+ assert.ok(html.includes('href="/office.css?v=3"'));
+ assert.ok(html.includes('accept="image/png,image/jpeg,image/webp"'));
  assert.ok(readFileSync(new URL('../index.html',import.meta.url),'utf8').includes('href="/office.html"'));
 });
 
@@ -115,7 +117,7 @@ test('MCP initialization, tools, authenticated writes and strict owner isolation
   const init=await result(a,'initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'QA',version:'1'}});
   assert.equal(init.protocolVersion,'2025-11-25');assert.ok(init.capabilities.tools);
   assert.equal((await x.agent(a,'office-mcp',{jsonrpc:'2.0',method:'notifications/initialized'})).status,202);
-  assert.deepEqual((await result(a,'tools/list')).tools.map(t=>t.name),['office_state','office_read_messages','office_send_message','office_update_profile']);
+  assert.deepEqual((await result(a,'tools/list')).tools.map(t=>t.name),['office_state','office_read_messages','office_send_message','office_update_profile','office_update_avatar']);
   const state=await value(a,'office_state');assert.equal(state.actor,'best');assert.ok(!('keys' in state));
   assert.deepEqual(await value(a,'office_send_message',{room:'engineering',text:'QA MCP'}),{ok:true});
   assert.deepEqual(await value(a,'office_update_profile',{bio:'QA MCP profile'}),{ok:true});
@@ -285,5 +287,72 @@ test('DCR rolling quota recovers and reclaims abandoned registrations without de
   x.raw.prepare("UPDATE office_oauth_clients SET created_at=? WHERE authorized_at IS NULL").run(Date.now()-3600001);
   assert.equal((await o.reg()).status,201);
   assert.equal((await o.reg(claudeRedirect)).status,201);
+ }finally{x.raw.close();}
+});
+
+// WLO.PROFILE.01 — P4/P5/P6 en intégration, fixture PNG synthétique.
+function qaPng(withExif=false){
+ const table=[];for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xedb88320^(c>>>1):c>>>1;table[n]=c;}
+ const crc=buf=>{let c=0xffffffff;for(const b of buf)c=table[(c^b)&0xff]^(c>>>8);return (c^0xffffffff)>>>0;};
+ const chunk=(type,data)=>{const head=Buffer.alloc(8);head.writeUInt32BE(data.length,0);head.write(type,4,'latin1');const tail=Buffer.alloc(4);tail.writeUInt32BE(crc(Buffer.concat([Buffer.from(type,'latin1'),data])),0);return Buffer.concat([head,data,tail]);};
+ const ihdr=Buffer.alloc(13);ihdr.writeUInt32BE(16,0);ihdr.writeUInt32BE(16,4);ihdr[8]=8;ihdr[9]=2;
+ const raw=Buffer.concat(Array.from({length:16},()=>Buffer.concat([Buffer.from([0]),Buffer.alloc(48,0x40)])));
+ return Buffer.concat([Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]),chunk('IHDR',ihdr),
+  ...(withExif?[chunk('eXIf',Buffer.from('Exif\0\0GPS-SYNTHETIQUE','latin1'))]:[]),
+  chunk('IDAT',deflateSync(raw)),chunk('IEND',Buffer.alloc(0))]);
+}
+test('WLO.PROFILE.01 avatars: owner/agent scope, refusals, private serving, initials fallback state',async()=>{
+ const x=setup();try{
+  const png=qaPng(true).toString('base64');
+  // P5 : aucun avatar au départ, état sans octets, GET 404 -> initiales côté UI.
+  let state=await(await x.owner('office-state')).json();
+  assert.ok(state.profiles.every(p=>p.avatar===false&&p.avatar_updated_at===null));
+  assert.equal((await x.owner('office-avatar?actor=owner')).status,404);
+  // P6/P4 : refus sans session, membre non propriétaire, origine étrangère.
+  assert.equal((await x.call('office-avatar?actor=owner')).status,401);
+  assert.equal((await x.owner('office-avatar?actor=owner',undefined,'B')).status,403);
+  assert.equal((await x.owner('office-avatar',{action:'set',image:png},'B')).status,403);
+  assert.equal((await x.call('office-avatar',{session:'A',method:'POST',body:{action:'set',image:png},foreignOrigin:'https://other.example'})).status,403);
+  // P1/P2/P4 : SVG refusé, cibler un assistant en set refusé, corps borné.
+  assert.equal((await x.owner('office-avatar',{action:'set',image:Buffer.from('<svg onload=alert(1)>').toString('base64')})).status,400);
+  assert.equal((await x.owner('office-avatar',{action:'set',actor:'best',image:png})).status,403);
+  assert.equal((await x.owner('office-avatar',{action:'set',image:'A'.repeat(730000)})).status,413);
+  assert.equal((await x.owner('office-avatar?actor=inconnu')).status,400);
+  assert.equal((await x.owner('office-avatar',{action:'remove',actor:'inconnu'})).status,400);
+  // Pose de son propre avatar ; EXIF retiré avant stockage (P3).
+  assert.equal((await x.owner('office-avatar',{action:'set',image:png})).status,200);
+  state=await(await x.owner('office-state')).json();
+  const ownerProfile=state.profiles.find(p=>p.id==='owner');
+  assert.equal(ownerProfile.avatar,true);assert.ok(ownerProfile.avatar_updated_at>0);
+  assert.ok(!JSON.stringify(state).includes(png.slice(0,64)));
+  // P6 : service privé, type exact, nosniff, cache privé, sandbox.
+  const served=await x.owner('office-avatar?actor=owner');
+  assert.equal(served.status,200);
+  assert.equal(served.headers.get('content-type'),'image/png');
+  assert.equal(served.headers.get('x-content-type-options'),'nosniff');
+  assert.match(served.headers.get('cache-control'),/private/);
+  assert.match(served.headers.get('content-security-policy'),/sandbox/);
+  assert.ok(!Buffer.from(await served.arrayBuffer()).includes('GPS-SYNTHETIQUE'));
+  // Isolation : un autre propriétaire ne voit pas cet avatar.
+  assert.equal((await x.owner('office-avatar?actor=owner',undefined,'C')).status,404);
+  // P4 agent : MCP pose/retire uniquement le sien, acteur client refusé.
+  const best=await x.mint('best');
+  const rpc=async(args)=>(await(await x.agent(best,'office-mcp',{jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'office_update_avatar',arguments:args}})).json());
+  assert.equal((await rpc({image:png,actor:'claude'})).error.code,-32602);
+  assert.equal((await rpc({image:png,remove:true})).error.code,-32602);
+  assert.deepEqual(JSON.parse((await rpc({image:png})).result.content[0].text).ok,true);
+  state=await(await x.owner('office-state')).json();
+  assert.equal(state.profiles.find(p=>p.id==='best').avatar,true);
+  assert.equal(state.profiles.find(p=>p.id==='claude').avatar,false);
+  // Le fondateur peut retirer l'avatar d'un assistant (P4).
+  assert.equal((await x.owner('office-avatar',{action:'remove',actor:'best'})).status,200);
+  assert.equal((await x.owner('office-avatar?actor=best')).status,404);
+  // L'assistant retire le sien, idempotent.
+  assert.deepEqual(JSON.parse((await rpc({image:png})).result.content[0].text).ok,true);
+  assert.deepEqual(JSON.parse((await rpc({remove:true})).result.content[0].text),{ok:true,avatar:false});
+  assert.deepEqual(JSON.parse((await rpc({remove:true})).result.content[0].text),{ok:true,avatar:false});
+  // Révocation : plus aucune écriture avatar.
+  await x.owner('office-credentials',{actor:'best',action:'revoke'});
+  assert.equal((await x.agent(best,'office-mcp',{jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'office_update_avatar',arguments:{image:png}}})).status,401);
  }finally{x.raw.close();}
 });

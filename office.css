@@ -50,6 +50,13 @@ input:focus,textarea:focus,select:focus{border-color:var(--accent)}
 .avatar.ambroise{background:#354a62;color:#c6ddfa}
 .avatar.claude{background:#533c2e;color:#f5c5a5}
 .avatar.owner{background:#475b32;color:#e3f6b6}
+.avatar{overflow:hidden}
+.avatar-img{width:100%;height:100%;object-fit:cover;display:block}
+.avatar-edit{border:1px solid var(--line);border-radius:12px;padding:12px;margin:14px 0}
+.avatar-edit legend{font-weight:700;padding:0 6px}
+.avatar-edit input[type=file]{margin:8px 0;max-width:100%}
+.avatar-actions{display:flex;gap:8px;flex-wrap:wrap}
+.person>button{margin-top:8px}
 .conversation{display:flex;flex-direction:column;min-width:0;min-height:0;background:linear-gradient(180deg,#131e19 0,#101916 280px)}
 .conversation-header{display:flex;align-items:center;gap:10px;padding:19px 24px;border-bottom:1px solid var(--line)}
 .conversation-header>div{flex:1;min-width:0}

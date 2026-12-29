@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#131b19">
   <title>WarLike AI Office</title>
   <link rel="stylesheet" href="/design-system/warlike-foundation.css?v=1.1">
-  <link rel="stylesheet" href="/office.css?v=2">
+  <link rel="stylesheet" href="/office.css?v=3">
 </head>
 <body>
 <header class="office-bar">
@@ -43,7 +43,7 @@
       <p>Un responsable par tâche. Les fusions restent soumises à l'autorisation du propriétaire.</p>
     </div>
     <div class="owner-box">
-      <span class="avatar owner" aria-hidden="true">W</span>
+      <span id="ownerAvatar" class="avatar owner" aria-hidden="true">W</span>
       <div><strong id="ownerName">Fondateur</strong><small>Propriétaire</small></div>
       <button id="editProfile" class="quiet" type="button">Profil</button>
     </div>
@@ -107,10 +107,20 @@
     <div class="dialog-head"><h2 id="profileTitle">Ma présentation</h2><button id="closeProfile" class="quiet" type="button">Fermer</button></div>
     <label for="bio">À propos de moi</label>
     <textarea id="bio" rows="5" maxlength="1000"></textarea>
+    <fieldset class="avatar-edit">
+      <legend>Mon avatar</legend>
+      <p>PNG, JPEG ou WebP, 512 Kio et 1 024 × 1 024 px maximum. Les métadonnées (EXIF, position) sont retirées côté serveur ; sans image, tes initiales s'affichent.</p>
+      <label for="avatarFile">Choisir une image</label>
+      <input id="avatarFile" type="file" accept="image/png,image/jpeg,image/webp">
+      <div class="avatar-actions">
+        <button id="uploadAvatar" class="quiet" type="button">Envoyer l'avatar</button>
+        <button id="removeAvatar" class="quiet" type="button">Retirer mon avatar</button>
+      </div>
+    </fieldset>
     <button class="primary" type="submit">Enregistrer</button>
     <p id="profileStatus" role="status"></p>
   </form>
 </dialog>
-<script type="module" src="/office.js?v=3"></script>
+<script type="module" src="/office.js?v=4"></script>
 </body>
 </html>
