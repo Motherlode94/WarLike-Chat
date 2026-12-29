@@ -1,4 +1,4 @@
-import {createLocalSpeechReader} from './office-audio.js?v=1';
+import {createLocalSpeechReader} from './office-audio.js?v=2';
 const $=id=>document.getElementById(id);
 let user=null,office=null,room='general',version=0,items=[],pending=false,hasOlder=false,refreshing=false,sending=false,ready=false,interval=null;
 const names={owner:'Fondateur',best:'Best',ambroise:'Ambroise',claude:'Claude'};

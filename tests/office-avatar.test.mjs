@@ -71,6 +71,16 @@ function makeWebp(width = 16, height = 16, extraChunks = [], extended = false) {
   return bytes(head, body);
 }
 const EXIF_PAYLOAD = 'Exif\0\0GPS-POSITION-SYNTHETIQUE';
+// Vrai JPEG progressif (SOF2, scans multiples séparés par des DHT),
+// 32×24, généré hors ligne ; aucun contenu personnel.
+const PROGRESSIVE_JPEG_B64 = '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/wgARCAAYACADASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAX/xAAVAQEBAAAAAAAAAAAAAAAAAAAABf/aAAwDAQACEAMQAAABni9EAAA//8QAFBABAAAAAAAAAAAAAAAAAAAAMP/aAAgBAQABBQJP/8QAFBEBAAAAAAAAAAAAAAAAAAAAIP/aAAgBAwEBPwEf/8QAFBEBAAAAAAAAAAAAAAAAAAAAIP/aAAgBAgEBPwEf/8QAFBABAAAAAAAAAAAAAAAAAAAAMP/aAAgBAQAGPwJP/8QAFBABAAAAAAAAAAAAAAAAAAAAMP/aAAgBAQABPyFP/9oADAMBAAIAAwAAABD7777/xAAUEQEAAAAAAAAAAAAAAAAAAAAg/9oACAEDAQE/EB//xAAUEQEAAAAAAAAAAAAAAAAAAAAg/9oACAECAQE/EB//xAAUEAEAAAAAAAAAAAAAAAAAAAAw/9oACAEBAAE/EE//2Q==';
+function makePngWithIdat(idat, width = 16, height = 16) {
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0); ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8; ihdr[9] = 2;
+  return bytes(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk('IHDR', ihdr), pngChunk('IDAT', idat), pngChunk('IEND', Buffer.alloc(0)));
+}
 
 // --- P1 : formats sur contenu réel ---------------------------------------
 test('P1 : PNG, JPEG et WebP valides acceptés avec type exact', () => {
@@ -143,4 +153,40 @@ test('P3 : EXIF/XMP retirés du WebP, drapeaux VP8X nettoyés, RIFF recalculé',
   assert.equal(out.readUInt32LE(4), out.length - 8);
   assert.equal(out[20] & 0x2c, 0); // drapeaux ICC/EXIF/XMP du VP8X effacés
   assert.equal(validateAvatar(clean.data).contentType, 'image/webp');
+});
+
+// --- Correctif post-revue : JPEG progressif et PNG réellement décodable ---
+test('P1 : un vrai JPEG progressif (scans multiples) est accepté et revalidable', () => {
+  const progressive = Buffer.from(PROGRESSIVE_JPEG_B64, 'base64');
+  const clean = validateAvatar(new Uint8Array(progressive));
+  assert.equal(clean.contentType, 'image/jpeg');
+  assert.equal(clean.width, 32);
+  assert.equal(clean.height, 24);
+  assert.equal(validateAvatar(clean.data).contentType, 'image/jpeg');
+});
+
+test('P1 : PNG dont IDAT ne se décode pas refusé, même avec CRC de chunk correct', () => {
+  const rawOk = Buffer.concat(Array.from({length: 16}, () => bytes([0], Buffer.alloc(48, 0x40))));
+  const zlibOk = deflateSync(rawOk);
+  const badAdler = Buffer.from(zlibOk); badAdler[badAdler.length - 1] ^= 0xff;
+  const badFilter = deflateSync(Buffer.concat(
+    Array.from({length: 16}, () => bytes([5], Buffer.alloc(48, 0x40)))));
+  for (const bad of [
+    text('pas du zlib du tout, juste du bruit 1234567890'), // en-tête zlib absent
+    zlibOk.subarray(0, 6), // flux tronqué
+    deflateSync(Buffer.from([0, 1, 2, 3])), // décode, mais taille de pixels fausse
+    deflateSync(Buffer.concat([rawOk, rawOk])), // trop de pixels
+    badAdler, // Adler-32 faux
+    badFilter, // octet de filtre de ligne invalide (> 4)
+    bytes(zlibOk, text('trailing')) // données en trop dans le flux
+  ]) assert.throws(() => validateAvatar(new Uint8Array(makePngWithIdat(bad))), /corrompue|invalide/);
+  // Le même PNG avec le flux correct passe, y compris IDAT découpé en deux.
+  assert.equal(validateAvatar(new Uint8Array(makePngWithIdat(zlibOk))).contentType, 'image/png');
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(16, 0); ihdr.writeUInt32BE(16, 4); ihdr[8] = 8; ihdr[9] = 2;
+  const split = bytes(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk('IHDR', ihdr),
+    pngChunk('IDAT', zlibOk.subarray(0, 5)), pngChunk('IDAT', zlibOk.subarray(5)),
+    pngChunk('IEND', Buffer.alloc(0)));
+  assert.equal(validateAvatar(new Uint8Array(split)).contentType, 'image/png');
 });

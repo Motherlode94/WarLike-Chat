@@ -91,6 +91,17 @@ export function createLocalSpeechReader({ synthesis = null, Utterance = null, on
   const notify = () => { if (onStateChange) onStateChange({ state, currentId }); };
   const availability = () => audioAvailability(synthesis, Utterance);
 
+  // Annule la file ET réinitialise l'état de pause : `cancel()` seul ne
+  // remet pas `synthesis.paused` à false (Chrome), donc une lecture qui
+  // remplace une lecture en pause resterait muette, en file derrière une
+  // pause fantôme. `resume()` après `cancel()` lève cette pause sans rien
+  // prononcer, la file étant vide.
+  function resetSynthesis() {
+    if (!synthesis) return;
+    try { synthesis.cancel(); } catch { /* arrêt au mieux */ }
+    try { synthesis.resume(); } catch { /* pas de pause à lever */ }
+  }
+
   function finish(gen) {
     if (gen !== generation) return;
     state = 'idle';
@@ -103,7 +114,7 @@ export function createLocalSpeechReader({ synthesis = null, Utterance = null, on
     generation++; // invalide tout callback encore en vol
     state = 'idle';
     currentId = null;
-    try { synthesis?.cancel(); } catch { /* arrêt au mieux */ }
+    resetSynthesis();
     notify();
     if (onError) onError(error);
   }
@@ -146,7 +157,7 @@ export function createLocalSpeechReader({ synthesis = null, Utterance = null, on
       const segments = chunkText(text);
       if (!segments.length) return false;
       const gen = ++generation;
-      try { synthesis.cancel(); } catch { /* on enchaîne quand même */ }
+      resetSynthesis(); // coupe l'ancienne lecture et lève une pause éventuelle
       state = 'playing';
       currentId = id;
       notify();
@@ -177,7 +188,7 @@ export function createLocalSpeechReader({ synthesis = null, Utterance = null, on
       const wasActive = state !== 'idle';
       state = 'idle';
       currentId = null;
-      if (synthesis) { try { synthesis.cancel(); } catch { /* déjà arrêté */ } }
+      resetSynthesis();
       if (wasActive) notify();
     },
   };
