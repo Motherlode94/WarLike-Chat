@@ -190,3 +190,29 @@ test('P1 : PNG dont IDAT ne se décode pas refusé, même avec CRC de chunk corr
     pngChunk('IEND', Buffer.alloc(0)));
   assert.equal(validateAvatar(new Uint8Array(split)).contentType, 'image/png');
 });
+
+// --- Correctif perf post-revue Best (seq 158) : fixture maximale --------
+// PNG RGBA 16 bits 1024×1024 valide : flux brut 8 389 632 octets pour un
+// fichier de ~8 Kio. L'ancien décodeur (Array JS poussé octet par octet)
+// coûtait ~325 Mio RSS pic ; la sortie préallouée doit rester bornée.
+test('P2/perf : PNG maximal 1024×1024 RGBA 16 bits accepté sans explosion mémoire', () => {
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(1024, 0); ihdr.writeUInt32BE(1024, 4);
+  ihdr[8] = 16; ihdr[9] = 6; // 16 bits, RGBA
+  const png = bytes(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk('IHDR', ihdr),
+    pngChunk('IDAT', deflateSync(Buffer.alloc(1024 * (1 + 1024 * 8)))),
+    pngChunk('IEND', Buffer.alloc(0)));
+  assert.ok(png.length <= AVATAR_MAX_BYTES);
+  const rssBefore = process.memoryUsage().rss;
+  const started = performance.now();
+  const clean = validateAvatar(new Uint8Array(png));
+  const elapsedMs = performance.now() - started;
+  const rssDeltaMiB = (process.memoryUsage().rss - rssBefore) / 1048576;
+  assert.equal(clean.contentType, 'image/png');
+  assert.equal(clean.width, 1024);
+  assert.equal(clean.height, 1024);
+  // Bornes larges anti-régression (ancien code : ~+280 Mio, ~600 ms en local).
+  assert.ok(rssDeltaMiB < 128, `delta RSS ${rssDeltaMiB.toFixed(1)} Mio`);
+  assert.ok(elapsedMs < 5000, `validation ${elapsedMs.toFixed(0)} ms`);
+});
