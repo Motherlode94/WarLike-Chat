@@ -27,10 +27,13 @@ function fakeSynthesis(voices) {
     voices,
     spoken: [],
     calls: [],
+    // Modèle Chrome : cancel() vide la file mais ne lève PAS la pause ;
+    // seul resume() remet paused à false.
+    paused: false,
     getVoices() { return this.voices; },
     speak(utterance) { this.calls.push('speak'); this.spoken.push(utterance); },
-    pause() { this.calls.push('pause'); },
-    resume() { this.calls.push('resume'); },
+    pause() { this.calls.push('pause'); this.paused = true; },
+    resume() { this.calls.push('resume'); this.paused = false; },
     cancel() { this.calls.push('cancel'); },
   };
 }
@@ -126,6 +129,28 @@ test('A3 : une nouvelle lecture coupe la précédente, ses callbacks tardifs son
   synthesis.spoken.at(-1).onend();
   assert.equal(reader.state, 'idle');
   assert.equal(reader.currentId, null);
+});
+
+test('A3 : remplacer une lecture en pause lève la pause fantôme (cancel + resume)', () => {
+  const { synthesis, reader } = readerWith([localFrench]);
+  reader.speak('1', 'Premier message.');
+  assert.equal(reader.pause(), true);
+  assert.equal(synthesis.paused, true);
+  // Nouvelle lecture : sans reset, elle resterait en file derrière la
+  // pause (cancel seul ne remet pas paused à false).
+  assert.equal(reader.speak('2', 'Message de remplacement.'), true);
+  assert.equal(synthesis.paused, false, 'la pause est levée avant la nouvelle lecture');
+  assert.equal(reader.state, 'playing');
+  assert.equal(reader.currentId, '2');
+  const calls = synthesis.calls;
+  assert.ok(calls.lastIndexOf('cancel') < calls.lastIndexOf('resume'), 'cancel puis resume');
+  assert.ok(calls.lastIndexOf('resume') < calls.lastIndexOf('speak'), 'resume avant speak');
+  // Même exigence après un arrêt en pause, puis une nouvelle lecture.
+  assert.equal(reader.pause(), true);
+  reader.stop();
+  assert.equal(synthesis.paused, false, 'stop() lève aussi la pause');
+  assert.equal(reader.speak('3', 'Après arrêt.'), true);
+  assert.equal(synthesis.paused, false);
 });
 
 test('A3 : une erreur de synthèse arrête proprement et prévient', () => {
