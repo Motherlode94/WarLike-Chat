@@ -39,4 +39,4 @@ Détails serveur : `BACKEND.md`.
 
 ## Version et politique de sécurité
 
-Version 0.3.3 (`package.json`). Le site est servi avec la politique de `_headers` : scripts de ce site uniquement, et l'application ne parle qu'à sa propre API. `tests/policy.test.mjs` vérifie que les sept pages la respectent.
+Version 0.3.4 (`package.json`). Le site est servi avec la politique de `_headers` : scripts de ce site uniquement, et l'application ne parle qu'à sa propre API. `tests/policy.test.mjs` vérifie que les sept pages la respectent.
