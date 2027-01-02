@@ -134,3 +134,9 @@ dialog p{font-size:14px;color:var(--muted);margin:10px 0}
 .audio-notice:empty{display:none}
 .message-audio{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
 .message-audio button{padding:4px 11px;font-size:12px;border-radius:999px}
+
+.message-attachment{display:flex;flex-wrap:wrap;align-items:center;gap:.45rem;margin-top:.35rem;font-size:.78rem}
+.message-attachment input{max-width:100%;font-size:inherit}
+.message-attachment small{opacity:.7}
+.message-image-link{display:block;width:fit-content;max-width:100%;margin:.5rem 0}
+.message-image{display:block;max-width:100%;max-height:420px;object-fit:contain;border-radius:8px}

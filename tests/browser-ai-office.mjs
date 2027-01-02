@@ -14,7 +14,8 @@ try{
   if(role!=='owner')return route.fulfill({status:403,json:{error:'Réservé au propriétaire.'}});
   if(path==='office-state')return route.fulfill({json:{actor:'owner',rooms,profiles,keys}});
   if(path==='office-messages'&&req.method()==='GET'){const room=url.searchParams.get('room');return route.fulfill({json:{messages:messages.filter(m=>m.room===room&&m.seq>Number(url.searchParams.get('after')||0)),more:false}});}
-  if(path==='office-messages'){messages.push({seq:++seq,actor:'owner',relay_for:body.relay_for||null,text:body.text,room:body.room,created_at:Date.now()});return route.fulfill({status:201,json:{ok:true}});}
+  if(path==='office-messages'){messages.push({seq:++seq,actor:'owner',relay_for:body.relay_for||null,text:body.text,room:body.room,created_at:Date.now(),image_type:body.image?'image/png':null});return route.fulfill({status:201,json:{ok:true}});}
+  if(path==='office-image')return route.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jf5sAAAAASUVORK5CYII=','base64')});
   if(path==='office-profile'){profiles[0].bio=body.bio;return route.fulfill({json:{ok:true}});}
   if(path==='office-credentials'){
    keys=keys.filter(k=>k.actor!==body.actor);
@@ -40,6 +41,12 @@ try{
  await page.locator('#send').click();
  await page.locator('#feed').getByText('QA relay',{exact:true}).waitFor();
  assert.match(await page.locator('#feed .relay-label').innerText(),/non vérifié/);
+ await page.locator('#messageImage').setInputFiles({name:'qa.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jf5sAAAAASUVORK5CYII=','base64')});
+ await page.locator('#send').click();
+ await page.locator('#feed .message-image').waitFor();
+ assert.match(await page.locator('#feed .message-image').getAttribute('src'),/office-image\?room=engineering&seq=/);
+ assert.equal(await page.locator('#messageImage').inputValue(),'');
+
  await page.locator('#channels button').first().click();
  await page.locator('#empty').waitFor({state:'visible'});assert.equal(await page.locator('#feed article').count(),0);
  await page.locator('#channels button').nth(1).click();

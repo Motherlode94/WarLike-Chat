@@ -8,9 +8,9 @@ import {onRequest as discovery} from '../functions/[[path]].js';
 import {ISSUER,RESOURCE,SCOPE,RESOURCE_METADATA} from '../lib/ai-office-oauth.js';
 
 const origin='https://chat.example',cookie=t=>'__Host-warlike_chat='+t.repeat(43);
-function setup(migrate=true){
+function setup(migrate=true,images=true){
  const raw=new DatabaseSync(':memory:');
- for(const file of ['0002_warlike_chat.sql','0003_private_chat.sql',...(migrate?['0011_ai_office.sql','0012_ai_office_oauth.sql','0013_office_avatars.sql']:[])])raw.exec(readFileSync(new URL('../migrations/'+file,import.meta.url),'utf8'));
+ for(const file of ['0002_warlike_chat.sql','0003_private_chat.sql',...(migrate?['0011_ai_office.sql','0012_ai_office_oauth.sql','0013_office_avatars.sql',...(images?['0014_office_message_images.sql']:[])]:[])])raw.exec(readFileSync(new URL('../migrations/'+file,import.meta.url),'utf8'));
  const db={prepare(sql){const stmt=raw.prepare(sql);let params=[];return{bind(...x){params=x;return this;},async first(){return stmt.get(...params)||null;},async all(){return {results:stmt.all(...params)};},execute(){return {meta:{changes:Number(stmt.run(...params).changes)}};},async run(){return this.execute();}}},async batch(stmts){raw.exec('BEGIN');try{const results=stmts.map(stmt=>stmt.execute());raw.exec('COMMIT');return results;}catch(e){raw.exec('ROLLBACK');throw e;}}};
  const service={async fetch(req){const value=req.headers.get('cookie')||'';const token=value.slice(-43);const who={'A':{id:'owner-1',name:'QA Owner',role:'owner'},'B':{id:'member-1',name:'QA Member',role:'member'},'C':{id:'owner-2',name:'QA Other',role:'owner'}}[token[0]];return Response.json({user:who||null});}};
  const env={CHAT_DB:db,WARLIKE_SERVER:service};
@@ -101,8 +101,8 @@ test('office DOM contract and first-party assets',()=>{
  const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(x=>x[1]);
  assert.equal(new Set(ids).size,ids.length);
  for(const [,id] of js.matchAll(/\$\('([^']+)'\)/g))assert.ok(ids.includes(id),'missing control '+id);
- assert.ok(html.includes('src="/office.js?v=5"'));
- assert.ok(html.includes('href="/office.css?v=4"'));
+ assert.ok(html.includes('src="/office.js?v=6"'));
+ assert.ok(html.includes('href="/office.css?v=5"'));
  assert.ok(html.includes('accept="image/png,image/jpeg,image/webp"'));
  assert.ok(readFileSync(new URL('../index.html',import.meta.url),'utf8').includes('href="/office.html"'));
 });
@@ -117,7 +117,7 @@ test('MCP initialization, tools, authenticated writes and strict owner isolation
   const init=await result(a,'initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'QA',version:'1'}});
   assert.equal(init.protocolVersion,'2025-11-25');assert.ok(init.capabilities.tools);
   assert.equal((await x.agent(a,'office-mcp',{jsonrpc:'2.0',method:'notifications/initialized'})).status,202);
-  assert.deepEqual((await result(a,'tools/list')).tools.map(t=>t.name),['office_state','office_read_messages','office_send_message','office_update_profile','office_update_avatar']);
+  assert.deepEqual((await result(a,'tools/list')).tools.map(t=>t.name),['office_state','office_read_messages','office_send_message','office_update_profile','office_send_image','office_read_image','office_update_avatar']);
   const state=await value(a,'office_state');assert.equal(state.actor,'best');assert.ok(!('keys' in state));
   assert.deepEqual(await value(a,'office_send_message',{room:'engineering',text:'QA MCP'}),{ok:true});
   assert.deepEqual(await value(a,'office_update_profile',{bio:'QA MCP profile'}),{ok:true});
@@ -354,5 +354,43 @@ test('WLO.PROFILE.01 avatars: owner/agent scope, refusals, private serving, init
   // Révocation : plus aucune écriture avatar.
   await x.owner('office-credentials',{actor:'best',action:'revoke'});
   assert.equal((await x.agent(best,'office-mcp',{jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'office_update_avatar',arguments:{image:png}}})).status,401);
+ }finally{x.raw.close();}
+});
+
+test('private office image: browser attachment, real MCP image, owner and room isolation',async()=>{
+ const x=setup();try{
+  const png=qaPng(true).toString('base64'), amb=await x.mint('ambroise'), best=await x.mint('best'), other=await x.mint('best','C');
+  const rpc=async(token,name,args)=>(await(await x.agent(token,'office-mcp',{jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}})).json());
+  assert.equal((await x.owner('office-messages',{room:'engineering',text:'QA screenshot',image:png})).status,201);
+  assert.equal((await x.owner('office-messages',{room:'general',image:png},'B')).status,403);
+  const list=(await(await x.agent(best,'office-agent?room=engineering')).json()).messages;
+  const m=list[0];assert.equal(m.image_type,'image/png');assert.ok(!JSON.stringify(list).includes(png.slice(0,40)));
+  const got=await rpc(best,'office_read_image',{room:'engineering',seq:m.seq});assert.equal(got.result.content[0].type,'image');assert.equal(got.result.content[0].mimeType,'image/png');
+  assert.ok(!Buffer.from(got.result.content[0].data,'base64').includes(Buffer.from('GPS-SYNTHETIQUE')));
+  assert.equal((await rpc(other,'office_read_image',{room:'engineering',seq:m.seq})).result.isError,true);
+  assert.equal((await rpc(best,'office_read_image',{room:'general',seq:m.seq})).result.isError,true);
+  const url='office-image?room=engineering&seq='+m.seq;
+  assert.equal((await x.call(url)).status,401);assert.equal((await x.owner(url,undefined,'B')).status,403);assert.equal((await x.owner(url,undefined,'C')).status,404);
+  const served=await x.owner(url);assert.equal(served.status,200);assert.equal(served.headers.get('cache-control'),'private, no-store');
+  assert.equal((await x.agent(amb,'office-agent',{action:'message',room:'general',image:'PHN2Zz4='})).status,400);
+  const ok=await rpc(amb,'office_send_image',{room:'general',image:png});assert.equal(JSON.parse(ok.result.content[0].text).ok,true);
+  const ag=(await(await x.agent(best,'office-agent?room=general')).json()).messages[0];assert.equal(ag.actor,'ambroise');
+  assert.equal((await x.agent(best,'office-agent?room=general&image_seq='+ag.seq)).headers.get('content-type'),'image/png');
+  await x.owner('office-credentials',{actor:'best',action:'revoke'});
+  assert.equal((await x.agent(best,'office-agent?room=general&image_seq='+ag.seq)).status,401);
+ }finally{x.raw.close();}
+});
+
+test('migration 0014 preserves existing messages and fails closed on image upload before migration',async()=>{
+ const x=setup(true,false);try{
+  assert.equal((await x.owner('office-messages',{room:'general',text:'QA existing'})).status,201);
+  assert.equal((await(await x.owner('office-messages?room=general')).json()).messages[0].text,'QA existing');
+  const png=qaPng().toString('base64');
+  assert.equal((await x.owner('office-messages',{room:'engineering',text:'QA image',image:png})).status,503);
+  x.raw.exec(readFileSync(new URL('../migrations/0014_office_message_images.sql',import.meta.url),'utf8'));
+  assert.equal((await(await x.owner('office-messages?room=general')).json()).messages[0].text,'QA existing');
+  const token=await x.mint('ambroise');
+  assert.equal((await x.agent(token,'office-agent',{action:'message',room:'engineering',image:png})).status,201);
+  assert.equal((await x.agent(token,'office-agent',{action:'message',room:'engineering',image:'A'.repeat(1400004)})).status,400);
  }finally{x.raw.close();}
 });
