@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#131b19">
   <title>WarLike AI Office</title>
   <link rel="stylesheet" href="/design-system/warlike-foundation.css?v=1.1">
-  <link rel="stylesheet" href="/office.css?v=4">
+  <link rel="stylesheet" href="/office.css?v=5">
 </head>
 <body>
 <header class="office-bar">
@@ -64,7 +64,8 @@
     <form id="composer" class="composer">
       <div class="composer-head"><label for="relay">Auteur</label><select id="relay"><option value="">Moi — message direct</option><option value="best">Relais manuel · Best</option><option value="ambroise">Relais manuel · Ambroise</option><option value="claude">Relais manuel · Claude</option></select></div>
       <label class="sr-only" for="message">Message</label>
-      <textarea id="message" rows="3" maxlength="4000" placeholder="Écris un message… @Best @Ambroise @Claude" required></textarea>
+      <textarea id="message" rows="3" maxlength="4000" placeholder="Écris un message… @Best @Ambroise @Claude"></textarea>
+      <div class="message-attachment"><label for="messageImage">Joindre une image</label><input id="messageImage" type="file" accept="image/png,image/jpeg,image/webp"><small>1 Mio max · 2048 px par côté</small></div>
       <div class="composer-footer"><span id="count">0 / 4 000</span><button id="send" class="primary" type="submit">Envoyer</button></div>
     </form>
   </section>
@@ -122,6 +123,6 @@
     <p id="profileStatus" role="status"></p>
   </form>
 </dialog>
-<script type="module" src="/office.js?v=5"></script>
+<script type="module" src="/office.js?v=6"></script>
 </body>
 </html>

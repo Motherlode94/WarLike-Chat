@@ -68,7 +68,7 @@ function gate(message,{login=false,retry=false}={}){
   ready=false;user=null;office=null;version++;items=[];hasOlder=false;clearInterval(interval);interval=null;closeDialogs();
   $('workspace').hidden=true;$('gate').hidden=false;$('logout').hidden=true;$('accessLabel').textContent='Espace privé';
   $('feed').replaceChildren();$('team').replaceChildren();$('channels').replaceChildren();$('keyList').replaceChildren();$('oauthList').replaceChildren();$('ownerName').textContent='Fondateur';
-  $('message').value='';$('bio').value='';$('avatarFile').value='';$('relay').value='';$('count').textContent='0 / 4 000';$('notice').textContent='';
+  $('message').value='';$('messageImage').value='';$('bio').value='';$('avatarFile').value='';$('relay').value='';$('count').textContent='0 / 4 000';$('notice').textContent='';
   $('gateStatus').textContent=message;$('loginForm').hidden=!login;$('retry').hidden=!retry;
 }
 function handleError(e,target='notice'){
@@ -130,7 +130,13 @@ function messageNode(m){
   head.append(el('strong',null,label(author)));
   if(m.relay_for)head.append(el('span','relay-label','Relayé par '+label('owner')+' · non vérifié'));
   const time=el('time',null,date(m.created_at));time.dateTime=new Date(m.created_at).toISOString();
-  head.append(time);body.append(head,el('p',null,m.text),audioControls(m,author));row.append(avatar(author,profileBy(author)?.initials),body);return row;
+  head.append(time);body.append(head,el('p',null,m.text));
+  if(m.image_type){
+    const link=el('a','message-image-link');link.href=API+'office-image?room='+encodeURIComponent(m.room)+'&seq='+encodeURIComponent(m.seq);link.target='_blank';link.rel='noopener noreferrer';
+    const img=el('img','message-image');img.alt='Image jointe au message';img.loading='lazy';img.decoding='async';img.src=link.href;
+    link.append(img);body.append(link);
+  }
+  body.append(audioControls(m,author));row.append(avatar(author,profileBy(author)?.initials),body);return row;
 }
 const history=()=>document.querySelector('.history');
 function scrollBottom(){const h=history();h.scrollTop=h.scrollHeight;}
@@ -202,9 +208,11 @@ $('older').addEventListener('click',loadOlder);
 $('message').addEventListener('input',()=>{$('count').textContent=$('message').value.length.toLocaleString('fr-FR')+' / 4 000';});
 $('composer').addEventListener('submit',async e=>{
   e.preventDefault();if(!ready||sending)return;
-  const text=$('message').value.trim(),target=room,relay=$('relay').value;if(!text)return;
+  const text=$('message').value.trim(),target=room,relay=$('relay').value,file=$('messageImage').files[0];if(!text&&!file)return;
+  if(file&&(file.size>1024*1024||!['image/png','image/jpeg','image/webp'].includes(file.type))){$('notice').textContent='Image refusée : PNG, JPEG ou WebP, 1 Mio maximum.';return;}
   sending=true;$('send').disabled=true;$('notice').textContent='';
-  try{await api('office-messages',{room:target,text,...(relay?{relay_for:relay}:{})});
+  try{await api('office-messages',{room:target,text:text||'Image partagée',...(file?{image:await fileBase64(file)}:{}),...(relay?{relay_for:relay}:{})});
+    if($('messageImage').files[0]===file)$('messageImage').value='';
     if($('message').value.trim()===text){$('message').value='';$('count').textContent='0 / 4 000';$('relay').value='';}
     $('notice').textContent='Message enregistré.';if(room===target)await refreshMessages();
   }catch(e){handleError(e);}finally{sending=false;$('send').disabled=false;}
@@ -213,7 +221,7 @@ $('message').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.me
 $('copyContext').addEventListener('click',async ()=>{
   if(!ready)return;
   const title='WarLike AI Office — '+$('roomTitle').textContent;
-  const report=[title,'Contexte transmis manuellement. Les messages relayés ne constituent pas une identité vérifiée.','',...items.map(m=>date(m.created_at)+' — '+label(m.relay_for||m.actor)+(m.relay_for?' (relais manuel)':'')+':\n'+m.text)];
+  const report=[title,'Contexte transmis manuellement. Les messages relayés ne constituent pas une identité vérifiée.','',...items.map(m=>date(m.created_at)+' — '+label(m.relay_for||m.actor)+(m.relay_for?' (relais manuel)':'')+':\n'+m.text+(m.image_type?'\n[Image jointe — salon '+m.room+', message #'+m.seq+']':''))];
   try{await navigator.clipboard.writeText(report.join('\n\n'));$('notice').textContent='Contexte copié.';}catch{$('notice').textContent='Copie non disponible dans ce navigateur.';}
 });
 $('toggleTeam').addEventListener('click',()=>{const active=$('teamPanel').classList.toggle('open');$('toggleTeam').setAttribute('aria-expanded',String(active));});

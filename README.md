@@ -22,7 +22,7 @@ L'espace de travail d'équipe de WarLike, dans l'esprit de Teams : canaux, messa
 
 - Actualisation par interrogation HTTP (3 s onglet visible, 15 s en arrière-plan), pas encore de WebSocket.
 - Appels à deux, réunions jusqu'à quatre : les participants sont reliés directement entre eux (maillage), sans serveur média, donc pas de grandes réunions ni d'enregistrement. Les relais TURN sont demandés à Networks (`/api/ice`) ; s'il n'en fournit pas, la connexion retombe sur un STUN public et peut échouer derrière certains pare-feu. Le partage d'écran demande une caméra active.
-- Pas encore de pièces jointes ni de fils de réponses ; une mention ne notifie que si l'onglet est ouvert en arrière-plan.
+- Images PNG/JPEG/WebP jointes dans AI Office (1 Mio/2048 px, migration 0014 requise) ; pas encore de pièces jointes dans le chat public ni de fils de réponses ; une mention ne notifie que si l'onglet est ouvert en arrière-plan.
 - Les non-lus sont mémorisés par navigateur, pas synchronisés entre appareils.
 
 ## Tests
@@ -39,4 +39,4 @@ Détails serveur : `BACKEND.md`.
 
 ## Version et politique de sécurité
 
-Version 0.3.4 (`package.json`). Le site est servi avec la politique de `_headers` : scripts de ce site uniquement, et l'application ne parle qu'à sa propre API. `tests/policy.test.mjs` vérifie que les sept pages la respectent.
+Version 0.3.5 (`package.json`). Le site est servi avec la politique de `_headers` : scripts de ce site uniquement, et l'application ne parle qu'à sa propre API. `tests/policy.test.mjs` vérifie que les sept pages la respectent.
